@@ -262,9 +262,6 @@
       "unit_counter_ir16": {
         "name": "Unit Counter IR16"
       },
-      "unit_counter_ir27": {
-        "name": "Unit Counter IR27"
-      },
       "unknown_ir19": {
         "name": "Unknown IR19 (PDF: Tar_Temp)"
       },
@@ -459,6 +456,24 @@
       },
       "dhw_restart_threshold": {
         "name": "DHW Restart Threshold"
+      },
+      "evi_valve_position": {
+        "name": "EVI Valve Position"
+      },
+      "cycle_peak_evi": {
+        "name": "Last Cycle Peak EVI Valve"
+      },
+      "cycle_evi_openings": {
+        "name": "Last Cycle EVI Openings"
+      },
+      "cycle_eev_stuck_minutes": {
+        "name": "Last Cycle EEV Stuck Time"
+      },
+      "last_defrost_interval": {
+        "name": "Last Defrost Interval"
+      },
+      "defrost_interval_today": {
+        "name": "Mean Defrost Interval Today"
       }
     },
     "binary_sensor": {
@@ -500,6 +515,12 @@
       },
       "safety_floor_breach": {
         "name": "Safety Floor Breach"
+      },
+      "restricted_flow": {
+        "name": "Restricted Water Flow"
+      },
+      "eev_stuck_low_superheat": {
+        "name": "EEV Stuck With Low Superheat"
       }
     },
     "switch": {

@@ -214,7 +214,9 @@ Several of these deserve explanation:
 
 > Released in 2026.08.04 as *Pump Speed Feedback*, which was wrong. IR 15 tracks the compressor, not the pump: it stays 0 while the pump ramps up, rises seconds before the compressor starts, and returns to 0 the instant the compressor stops, a full minute before the pump does. See [Upgrading to 2026.08.05](#upgrading-to-20260805).
 
-**Unit Counter IR16 / IR27** — exposed for investigation, not for use. IR 16 held a constant value through an hour and a half of full load, so it is not a counter — more likely a fixed code. IR 27 runs a sawtooth from 0 to roughly 34–41 and back over 4–7 minutes, but only during the last 20 minutes of a DHW cycle when discharge superheat is high, and the superheat drops on every reset. It reads as a periodic valve or oil-return action. If you recognise either, please open an issue.
+**EVI Valve Position** (IR 27) — the vapour-injection expansion valve (EEV2), in steps. Identified on 2026-11-27 by laying its history over the discharge temperature: it opens from 0 to a peak and closes again within about three minutes at every EVI burst, which pulls the discharge temperature down from about 95 °C to 73–80 °C. Peaks of 56–73 steps were seen in DHW and 90–99 in heating; outside the bursts it reads 0. Until 2026.12.01 this was the disabled *Unit Counter IR27*; the unique ID is unchanged, so its history stays, and it is now enabled by default. The entity ID on an existing install keeps its old name unless you rename it.
+
+**Unit Counter IR16** — exposed for investigation, not for use. It held a constant value through an hour and a half of full load, so it is not a counter — more likely a fixed code (the R290 address list calls it a version number). If you recognise it, please open an issue.
 
 #### Unconfirmed registers, disabled by default (8)
 
@@ -274,7 +276,7 @@ The energy counters above put every kilowatt-hour on one heap, so a mediocre dai
 
 The four counters are `total_increasing`, so the Energy dashboard does its own per-day and per-month sums from them. Put the two thermal ones in as gas-replacement heat if you like a before/after against a boiler. A poll where only the state register fails keeps the previous bucket: the compressor does not switch circuits because one register timed out. On upgrade all four start at zero; the existing totals are untouched.
 
-#### Defrost (5)
+#### Defrost (7)
 
 Operating state `Defrost` has been read since the first release and never counted. The DF02 to DF16 block is writable, so you could already tune defrost; these let you tell whether the tuning did anything.
 
@@ -284,8 +286,12 @@ Operating state `Defrost` has been read since the first release and never counte
 | **Last Defrost** | timestamp of the end of the last one |
 | **Last Defrost Duration** | minutes, against DF10 |
 | **Last Defrost Ambient** | outdoor temperature when it started, which is what the DF parameters are expressed against |
+| **Last Defrost Interval** | minutes from the start of the previous defrost to the start of the last one, wall clock |
+| **Mean Defrost Interval Today** | the mean of those intervals for defrosts that started today |
 
-A unit found mid-defrost when Home Assistant starts is not counted as a start, and a poll where the state register fails neither starts nor ends one. The last-defrost summary is persisted.
+A unit found mid-defrost when Home Assistant starts is not counted as a start, and a poll where the state register fails neither starts nor ends one. The last-defrost summary and the start of the last defrost are persisted, so the first interval after a restart is still measured.
+
+The interval is the quickest read on icing. At the same ambient a shorter interval means the evaporator iced up faster: on one RS07V/LF at +2 to +3 °C it was about 50 minutes at a flat 75 Hz and 85–100 minutes in part load, because a lower compressor speed keeps the evaporator warmer.
 
 #### Active setpoint and restart thresholds (4)
 
@@ -300,11 +306,11 @@ The restart thresholds are where the real confusion lives. The unit regulates on
 
 > The PDF for the R290 series lists an IR19 `Tar_Temp` for exactly this. It reads 0 on this unit, so Active Setpoint is that register done by hand.
 
-#### Last cycle summary (8) and compression ratio
+#### Last cycle summary (11) and compression ratio
 
 Judging this machine used to mean pulling history and recomputing the same figures by hand every time. The coordinator already sees them go past, so it keeps them.
 
-When the compressor stops, eight sensors freeze the run that just finished and hold it until the next one ends:
+When the compressor stops, eleven sensors freeze the run that just finished and hold it until the next one ends:
 
 | Sensor | |
 |---|---|
@@ -316,6 +322,9 @@ When the compressor stops, eight sensors freeze the run that just finished and h
 | **Last Cycle Peak High Pressure** | |
 | **Last Cycle Tank Rise** | how far the tank actually came up |
 | **Last Cycle COP** | heat moved over electricity used, that cycle |
+| **Last Cycle Peak EVI Valve** | the widest the vapour-injection valve opened |
+| **Last Cycle EVI Openings** | how many times it opened from fully closed; a valve already open when the cycle started does not count |
+| **Last Cycle EEV Stuck Time** | minutes the main EEV sat still with low superheat (see *EEV Stuck With Low Superheat*) |
 
 Trend **Mean Suction Superheat** across cycles and you get a far better alarm than any instantaneous threshold: it tells you the machine is *deteriorating* rather than that it briefly dipped, which it does in the tail of every normal cycle.
 
@@ -361,7 +370,7 @@ Adjustable directly from the Home Assistant UI or via `number.set_value`. Limits
 
 The 23 added in `2026.09.03` (`cm11`-`cm13`, `cn01`-`cn22`, `df02`-`df16`, `sf06`-`sf09`, `st26`, `ar04`) were confirmed address-by-address against the RS07-11V/LF supplier installation manual. Bounds come from the manual's factory table where it gives one; `sf06`/`sf08`/`sf09` only appear there in prose, so those three use a conservative estimate around the current tuned value instead.
 
-### Alarm Binary Sensors (11)
+### Alarm Binary Sensors (13)
 
 Real `binary_sensor` entities with `device_class: problem` — they show up red in the UI and work directly with notification automations and blueprints:
 
@@ -382,6 +391,12 @@ The 0.3 m³/h threshold sits well under the 0.6–0.7 measured at the 23% floor 
 Brief dips are ordinary valve regulation and stay quiet. The threshold pair is empirical and the obvious settings do not work: 3 minutes under 1.5 K never fired at all, despite a 273-second dip to −0.2 K in the same cycle, because the reading oscillates and keeps bouncing briefly back over 1.5 K. At 2 minutes under 2.0 K that dip fires and an 81-second one does not.
 
 No compressor condition is needed in your automations: the superheat sensor itself reports `unknown` when the compressor is stopped, and `unknown` is never below the threshold.
+
+**Restricted Water Flow** turns on when the water circuit behaves as if it is closed off: the pump is pushed to 80 % PWM or more while the flow stays at 0.8 m³/h or less, three separate times within ten minutes, with the compressor running outside defrost and DHW. It turns off only after ten minutes without such an episode, so it does not flap while the circuit is still closed. The attributes show the episode count, the thresholds and the live pump and flow.
+
+It was built from a real event. With the bedroom zones closed for winter, the last open upstairs zone closed and shut a whole manifold. Flow fell to 0.7–0.8 m³/h, the pump hunted between 64 and 90 % every 30–60 seconds, the differential bypass valve opened, the return rose 5 K in six minutes and the compressor sat for 84 minutes at 30 Hz with superheat under 1 K. None of the unit's own alarms fired, because the flow never fell below the AL17 threshold. On that circuit an open loop moves 1.1 m³/h or more at 80 % PWM, so 0.8 or less at that effort means the water has nowhere to go. One such reading can be the flow meter lagging a pump step, hence the three episodes. **The thresholds are this installation's:** a circuit with a different pump or resistance may need other numbers.
+
+**EEV Stuck With Low Superheat** (diagnostic) turns on when the main expansion valve has not moved a single step for ten minutes while the compressor runs outside defrost and suction superheat stays under 2.0 K. A regulating valve moves a few steps a minute, and low superheat should make it close. On one RS07V/LF it twice parked at exactly 100 steps for 30–74 minutes with superheat of 0.1–0.8 K, possibly an undocumented lock position. It clears when the valve moves again, the compressor stops or a defrost starts; superheat bouncing back over 2.0 K alone does not clear it. The attributes show the position and how long it has held.
 
 ### Safety notices
 
