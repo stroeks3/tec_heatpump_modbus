@@ -17,6 +17,9 @@ def _coordinator():
     c._defrost = None
     c._last_defrost = {}
     c._was_defrosting = None
+    c._last_defrost_start = None
+    c._last_defrost_interval = None
+    c._note_defrost_start = lambda: TECHeatPumpCoordinator._note_defrost_start(c)
     c._store = MagicMock()
     c._storage_payload = lambda: {}
     return c
@@ -119,6 +122,7 @@ def test_every_defrost_sensor_has_a_producer() -> None:
     assert keys == {
         "defrosts_today", "defrosts_yesterday", "last_defrost",
         "last_defrost_duration", "last_defrost_ambient",
+        "last_defrost_interval", "defrost_interval_today",
     }
     data = _run(_coordinator(), _states(HEATING))
     for key in keys:

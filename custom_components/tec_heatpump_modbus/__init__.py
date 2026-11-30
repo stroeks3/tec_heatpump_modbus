@@ -38,6 +38,12 @@ from .const import (
     STATE_DEFROST,
     STATE_DHW,
     CONF_SAFETY_REPAIRS,
+    RESTRICTED_FLOW_PWM,
+    RESTRICTED_FLOW_MAX,
+    RESTRICTED_FLOW_EPISODES,
+    RESTRICTED_FLOW_WINDOW_S,
+    EEV_STUCK_SECONDS,
+    READING_TOLERANCE,
 )
 from . import safety
 
@@ -253,7 +259,25 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             # Defrost starts, same day boundaries.
             "defrosts": 0,
             "defrosts_yesterday": None,
+            # Sum and count of today's defrost intervals, for the daily mean.
+            "defrost_interval_s": 0.0,
+            "defrost_interval_n": 0,
         }
+        # ISO start of the most recent defrost and the interval (min) between
+        # the last two starts. Persisted, so a restart does not lose the
+        # reference point for the next interval.
+        self._last_defrost_start: str | None = None
+        self._last_defrost_interval: float | None = None
+        # Restricted-flow episodes (monotonic start times) and whether the
+        # previous poll was inside one. Not persisted: the window is minutes.
+        self._flow_episodes: deque = deque()
+        self._in_flow_episode = False
+        self._flow_restricted = False
+        # Main EEV position at the last poll and when it last moved (monotonic),
+        # and whether it is currently judged stuck.
+        self._eev_value: float | None = None
+        self._eev_moved_at: float | None = None
+        self._eev_stuck = False
         # Defrost in progress (seconds so far, ambient at its start) and the
         # frozen summary of the last completed one. Persisted like the cycle.
         # _was_defrosting is None until the first readable state, so a unit
@@ -354,6 +378,8 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             self._last_hot = stored.pop("last_hot_tank", None)
             self._last_defrost = stored.pop("last_defrost", None) or {}
             self._was_defrosting = stored.pop("was_defrosting", None)
+            self._last_defrost_start = stored.pop("last_defrost_start", None)
+            self._last_defrost_interval = stored.pop("last_defrost_interval", None)
             self._energy.update(stored)
 
     async def async_close(self) -> None:
@@ -642,6 +668,8 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         self._track_daily(data, dt_s)
         self._track_tank(data)
         self._track_defrost(data, dt_s)
+        self._track_flow(data)
+        self._track_eev(data)
         self._track_cycle(data, dt_s)
         self._add_setpoints(data)
         self._check_safety(data)
@@ -674,6 +702,8 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             "last_hot_tank": self._last_hot,
             "last_defrost": dict(self._last_defrost),
             "was_defrosting": self._was_defrosting,
+            "last_defrost_start": self._last_defrost_start,
+            "last_defrost_interval": self._last_defrost_interval,
         }
 
     def _track_daily(self, data: dict, dt_s: float) -> None:
@@ -711,6 +741,8 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             d["runtime_s"] = 0.0
             d["heater_s"] = 0.0
             d["defrosts"] = 0
+            d["defrost_interval_s"] = 0.0
+            d["defrost_interval_n"] = 0
             self._store.async_delay_save(self._storage_payload, 1)
 
         # The DHW element is independent of the compressor (it takes over when
@@ -794,6 +826,7 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
                 if self._was_defrosting is False:
                     self._daily["defrosts"] += 1
                     self._defrost = {"seconds": 0.0, "ambient": data.get("t2")}
+                    self._note_defrost_start()
                     self._store.async_delay_save(self._storage_payload, 1)
                 if self._defrost is not None:
                     self._defrost["seconds"] += dt_s
@@ -818,6 +851,114 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         )
         data["last_defrost_duration"] = last.get("duration")
         data["last_defrost_ambient"] = last.get("ambient")
+        data["last_defrost_interval"] = self._last_defrost_interval
+        n = self._daily.get("defrost_interval_n", 0)
+        data["defrost_interval_today"] = (
+            round(self._daily.get("defrost_interval_s", 0.0) / n / 60.0, 1) if n else None
+        )
+
+    def _note_defrost_start(self) -> None:
+        """Measure the interval from the previous defrost start to this one.
+
+        Wall clock, start to start, so standby time counts: that is what an
+        owner sees as "how often does it defrost". The interval goes into the
+        mean of the day this defrost started on.
+        """
+        now = dt_util.utcnow()
+        previous = (
+            dt_util.parse_datetime(self._last_defrost_start)
+            if self._last_defrost_start
+            else None
+        )
+        self._last_defrost_start = now.isoformat()
+        if previous is None:
+            return
+        seconds = (now - previous).total_seconds()
+        if seconds <= 0:
+            # A clock step backwards; no honest interval to report.
+            return
+        self._last_defrost_interval = round(seconds / 60.0, 1)
+        self._daily["defrost_interval_s"] = self._daily.get("defrost_interval_s", 0.0) + seconds
+        self._daily["defrost_interval_n"] = self._daily.get("defrost_interval_n", 0) + 1
+
+    def _track_flow(self, data: dict) -> None:
+        """Count restricted-flow episodes in a rolling window.
+
+        An episode starts on the first poll where the compressor runs outside
+        defrost and DHW with the pump at RESTRICTED_FLOW_PWM or more and the
+        flow at RESTRICTED_FLOW_MAX or less, and lasts until that stops being
+        true. A poll where any of the inputs did not read neither starts nor
+        ends one: unknown is not a change.
+        """
+        state = data.get("operational_state")
+        freq = data.get("compressor")
+        pwm = data.get("y3")
+        flow = data.get("flow")
+        now = time.monotonic()
+        if None not in (state, freq, pwm, flow):
+            restricted = (
+                bool(freq)
+                and state not in (STATE_DEFROST, STATE_DHW)
+                and pwm >= RESTRICTED_FLOW_PWM - READING_TOLERANCE
+                and flow <= RESTRICTED_FLOW_MAX + READING_TOLERANCE
+            )
+            if restricted and not self._in_flow_episode:
+                self._flow_episodes.append(now)
+            self._in_flow_episode = restricted
+        cutoff = now - RESTRICTED_FLOW_WINDOW_S
+        while self._flow_episodes and self._flow_episodes[0] < cutoff:
+            self._flow_episodes.popleft()
+        count = len(self._flow_episodes)
+        # Hysteresis: on at RESTRICTED_FLOW_EPISODES, off only once the window
+        # holds no episode at all. Replayed on the 27-11 and 29-11 events, a
+        # plain threshold flipped on and off every minute or two as single
+        # episodes aged out while the circuit was still closed.
+        if count >= RESTRICTED_FLOW_EPISODES:
+            self._flow_restricted = True
+        elif count == 0:
+            self._flow_restricted = False
+        data["restricted_flow_episodes"] = count
+        data["restricted_flow"] = self._flow_restricted
+
+    def _track_eev(self, data: dict) -> None:
+        """Judge whether the main EEV is stuck while superheat is low.
+
+        data["eev_unchanged_s"] is how long the valve has held its position;
+        data["eev_stuck"] is True when it has held still for EEV_STUCK_SECONDS
+        with the compressor running outside defrost and suction superheat
+        under LOW_SUCTION_SUPERHEAT_THRESHOLD, None when an input did not read.
+        """
+        now = time.monotonic()
+        eev = data.get("eev_step")
+        if eev is not None and eev != self._eev_value:
+            self._eev_value = eev
+            self._eev_moved_at = now
+        unchanged = (
+            now - self._eev_moved_at
+            if self._eev_moved_at is not None and eev is not None
+            else None
+        )
+        data["eev_unchanged_s"] = round(unchanged) if unchanged is not None else None
+
+        freq = data.get("compressor")
+        state = data.get("operational_state")
+        sh = data.get("suction_superheat")
+        if None in (freq, state, unchanged):
+            # Unknown is not a change: keep the verdict, report unknown.
+            data["eev_stuck"] = None
+            return
+        if not freq or state == STATE_DEFROST or unchanged < EEV_STUCK_SECONDS:
+            # Stopped, defrosting, or the valve moved: that ends it.
+            self._eev_stuck = False
+        elif sh is not None and sh < LOW_SUCTION_SUPERHEAT_THRESHOLD:
+            self._eev_stuck = True
+        elif sh is None and not self._eev_stuck:
+            data["eev_stuck"] = None
+            return
+        # Superheat bouncing back over the threshold does not clear it: the
+        # finding is about the valve, and the replay of 27-11 showed the
+        # superheat crossing 2 K every minute while the valve sat at 50.
+        data["eev_stuck"] = self._eev_stuck
 
     def _check_safety(self, data: dict) -> None:
         """Judge the hard floors and the inverter alarm, and keep the notices in step.
@@ -934,9 +1075,32 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
                     "tank_start": data.get("b4"),
                     "thermal_kj": 0.0,
                     "elec_kj": 0.0,
+                    "peak_evi": None,
+                    "evi_openings": 0,
+                    "evi_open": None,
+                    "eev_stuck_s": 0.0,
                 }
             c = self._cycle
             c["seconds"] += dt_s
+            # A cycle restored from an older storage file lacks these.
+            c.setdefault("peak_evi", None)
+            c.setdefault("evi_openings", 0)
+            c.setdefault("evi_open", None)
+            c.setdefault("eev_stuck_s", 0.0)
+
+            evi = data.get("unit_counter_ir27")
+            if evi is not None:
+                if c["peak_evi"] is None or evi > c["peak_evi"]:
+                    c["peak_evi"] = evi
+                is_open = evi > 0
+                # An opening is closed -> open. The first reading of a cycle
+                # only sets the reference: a valve already open at the start
+                # opened in the previous cycle.
+                if is_open and c["evi_open"] is False:
+                    c["evi_openings"] += 1
+                c["evi_open"] = is_open
+            if data.get("eev_stuck"):
+                c["eev_stuck_s"] += dt_s
 
             sh = data.get("suction_superheat")
             if sh is not None:
@@ -988,6 +1152,9 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
                     "peak_high_pressure": c["peak_hp"],
                     "tank_rise": rise,
                     "cop": cop,
+                    "peak_evi": c.get("peak_evi"),
+                    "evi_openings": c.get("evi_openings", 0),
+                    "eev_stuck_minutes": round(c.get("eev_stuck_s", 0.0) / 60.0, 1),
                 }
                 self._store.async_delay_save(self._storage_payload, 1)
 

@@ -76,10 +76,16 @@ def test_primary_readings_stay_uncategorised() -> None:
 
 
 def test_unidentified_counters_are_diagnostic_and_off_by_default() -> None:
-    for uid in ("unit_counter_ir16", "unit_counter_ir27"):
-        cfg = next(s for s in SENSORS if s["unique_id"] == uid)
-        assert cfg.get("entity_category") is EntityCategory.DIAGNOSTIC
-        assert cfg.get("enabled_default") is False
+    cfg = next(s for s in SENSORS if s["unique_id"] == "unit_counter_ir16")
+    assert cfg.get("entity_category") is EntityCategory.DIAGNOSTIC
+    assert cfg.get("enabled_default") is False
+
+
+def test_evi_valve_is_diagnostic_and_on_by_default() -> None:
+    """IR27 was identified as the EVI valve on 2026-11-27, so it is no longer hidden."""
+    cfg = next(s for s in SENSORS if s["unique_id"] == "unit_counter_ir27")
+    assert cfg.get("entity_category") is EntityCategory.DIAGNOSTIC
+    assert cfg.get("enabled_default", True) is True
 
 
 def test_nothing_else_is_disabled_by_default() -> None:
@@ -87,7 +93,6 @@ def test_nothing_else_is_disabled_by_default() -> None:
     off = {s["unique_id"] for s in SENSORS if s.get("enabled_default") is False}
     assert off == {
         "unit_counter_ir16",
-        "unit_counter_ir27",
         # PDF registers disproven live on the RS07V/LF (see REGISTERS.md);
         # kept but disabled so the R290 address list stays comparable.
         "unknown_ir19",

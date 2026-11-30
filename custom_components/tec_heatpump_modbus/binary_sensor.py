@@ -17,6 +17,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import (
     BINARY_SENSORS,
     DHW_WATER_LIMIT_MARGIN,
+    EEV_STUCK_SECONDS,
+    RESTRICTED_FLOW_EPISODES,
+    RESTRICTED_FLOW_MAX,
+    RESTRICTED_FLOW_PWM,
+    RESTRICTED_FLOW_WINDOW_S,
     LOW_SUCTION_SUPERHEAT_THRESHOLD,
     PUMP_FLOW_FAULT_THRESHOLD,
     RAPID_RESTART_COUNT,
@@ -124,6 +129,14 @@ class TECHeatPumpBinarySensor(CoordinatorEntity[TECHeatPumpCoordinator], BinaryS
                 return None
             return starts >= RAPID_RESTART_COUNT
 
+        if self.entity_description.key == "restricted_flow":
+            # The coordinator applies the hysteresis (on at the episode
+            # threshold, off once the window is empty).
+            return self.coordinator.data.get("restricted_flow")
+
+        if self.entity_description.key == "eev_stuck_low_superheat":
+            return self.coordinator.data.get("eev_stuck")
+
         if self.entity_description.key == "safety_floor_breach":
             breaches = self.coordinator.data.get("safety_breaches")
             if breaches is None:
@@ -183,6 +196,22 @@ class TECHeatPumpBinarySensor(CoordinatorEntity[TECHeatPumpCoordinator], BinaryS
             attrs["starts_in_window"] = self.coordinator.data.get("starts_in_window")
             attrs["start_threshold"] = RAPID_RESTART_COUNT
             attrs["window_seconds"] = RAPID_RESTART_WINDOW_S
+        elif self.entity_description.key == "restricted_flow":
+            attrs["derived_from"] = "pump_pwm + water_flow + operating_state"
+            attrs["episodes_in_window"] = self.coordinator.data.get("restricted_flow_episodes")
+            attrs["episode_threshold"] = RESTRICTED_FLOW_EPISODES
+            attrs["window_seconds"] = RESTRICTED_FLOW_WINDOW_S
+            attrs["pwm_threshold"] = RESTRICTED_FLOW_PWM
+            attrs["flow_threshold"] = RESTRICTED_FLOW_MAX
+            attrs["pump_pwm"] = self.coordinator.data.get("y3")
+            attrs["water_flow"] = self.coordinator.data.get("flow")
+        elif self.entity_description.key == "eev_stuck_low_superheat":
+            attrs["derived_from"] = "eev_position + suction_superheat + compressor_frequency"
+            attrs["eev_position"] = self.coordinator.data.get("eev_step")
+            attrs["eev_unchanged_seconds"] = self.coordinator.data.get("eev_unchanged_s")
+            attrs["stuck_after_seconds"] = EEV_STUCK_SECONDS
+            attrs["superheat_threshold"] = LOW_SUCTION_SUPERHEAT_THRESHOLD
+            attrs["suction_superheat"] = self.coordinator.data.get("suction_superheat")
         elif self.entity_description.key == "safety_floor_breach":
             attrs["derived_from"] = "EV06 + CM16 + CM13 against their hard floors"
             attrs["breaching_registers"] = self.coordinator.data.get("safety_breaches")

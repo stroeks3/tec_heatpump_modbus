@@ -311,6 +311,12 @@ SENSORS = [
     { "unique_id": "last_defrost", "translation_key": "last_defrost", "name": "Last Defrost", "unit": None, "device_class": SensorDeviceClass.TIMESTAMP, "state_class": None, "calculated": True },
     { "unique_id": "last_defrost_duration", "translation_key": "last_defrost_duration", "name": "Last Defrost Duration", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     { "unique_id": "last_defrost_ambient", "translation_key": "last_defrost_ambient", "name": "Last Defrost Ambient", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    # Wall-clock time between the starts of the last two defrosts, and the mean
+    # of those intervals for defrosts that started today. At the same ambient a
+    # shorter interval means faster icing: on 29/30-11 it was about 50 min at a
+    # flat 75 Hz and 85-100 min in part load.
+    { "unique_id": "last_defrost_interval", "translation_key": "last_defrost_interval", "name": "Last Defrost Interval", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "defrost_interval_today", "translation_key": "defrost_interval_today", "name": "Mean Defrost Interval Today", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
 
     # --- Active setpoint and restart thresholds -------------------------------
     # What the unit is aiming at right now, in one number: ST09 during DHW,
@@ -349,6 +355,14 @@ SENSORS = [
     { "unique_id": "cycle_peak_high_pressure", "translation_key": "cycle_peak_high_pressure", "name": "Last Cycle Peak High Pressure", "unit": "bar", "device_class": SensorDeviceClass.PRESSURE, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     { "unique_id": "cycle_tank_rise", "translation_key": "cycle_tank_rise", "name": "Last Cycle Tank Rise", "unit": "K", "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     { "unique_id": "cycle_cop", "translation_key": "cycle_cop", "name": "Last Cycle COP", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    # The EVI valve's widest opening in the cycle and how often it opened from
+    # fully closed. A valve that opens once and settles is one thing; one that
+    # opens again every nine minutes through a DHW run is hunting (29-11).
+    { "unique_id": "cycle_peak_evi", "translation_key": "cycle_peak_evi", "name": "Last Cycle Peak EVI Valve", "unit": "steps", "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "cycle_evi_openings", "translation_key": "cycle_evi_openings", "name": "Last Cycle EVI Openings", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    # Minutes of the cycle the main EEV sat still with low superheat (see the
+    # EEV Stuck With Low Superheat binary sensor).
+    { "unique_id": "cycle_eev_stuck_minutes", "translation_key": "cycle_eev_stuck_minutes", "name": "Last Cycle EEV Stuck Time", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     # Cumulative energy counters (persist across restarts). Thermal counts
     # |heat| delivered to the water (heating and cooling both add).
     { "unique_id": "thermal_energy", "translation_key": "thermal_energy", "name": "Thermal Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
@@ -369,19 +383,18 @@ SENSORS = [
     { "unique_id": "unit_thermal_energy", "translation_key": "unit_thermal_energy", "name": "Unit Thermal Energy Total", "address": 22, "data_type": "uint16", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "function": 4, "scale": 0.1, "state_class": SensorStateClass.TOTAL_INCREASING },
     { "unique_id": "unit_electrical_energy", "translation_key": "unit_electrical_energy", "name": "Unit Electrical Energy Total", "address": 23, "data_type": "uint16", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "function": 4, "scale": 0.1, "state_class": SensorStateClass.TOTAL_INCREASING },
     # Still unidentified. IR 16 held 52041 for an hour and a half of full load, so
-    # it is not a counter - more likely a fixed code. IR 27 runs a sawtooth from 0
-    # to roughly 34-41 and back over 4-7 minutes, but only during the last 20
-    # minutes of a DHW cycle when discharge superheat is high, and the superheat
-    # drops on every reset. Reads as a periodic valve or oil-return action.
-    #
-    # The 2026 TEC Modbus address-list PDF claims IR16 is "Version" (a fixed
-    # program-version code) and IR27 is "EEV2 opening". IR16 holding a constant
-    # value is at least consistent with a version stamp. IR27 is not: a valve
-    # position does not run a fast periodic sawtooth, so "EEV2 opening" is very
-    # likely wrong for this unit - the sawtooth behaviour documented above
-    # predates and contradicts that PDF.
+    # it is not a counter - more likely a fixed code. The 2026 TEC Modbus
+    # address-list PDF calls it "Version" (a fixed program-version code), which a
+    # constant value is at least consistent with.
     { "unique_id": "unit_counter_ir16", "translation_key": "unit_counter_ir16", "name": "Unit Counter IR16", "address": 16, "data_type": "uint16", "device_class": None, "function": 4, "scale": 1, "state_class": SensorStateClass.MEASUREMENT },
-    { "unique_id": "unit_counter_ir27", "translation_key": "unit_counter_ir27", "name": "Unit Counter IR27", "address": 27, "data_type": "uint16", "device_class": None, "function": 4, "scale": 1, "state_class": SensorStateClass.MEASUREMENT },
+    # IR 27 is the EVI (vapour-injection) expansion valve, EEV2, in steps.
+    # Identified 2026-11-27 by laying its history over the discharge
+    # temperature: it rises from 0 to a peak and back within about three
+    # minutes at every EVI burst (discharge 95 -> 73-80 C), peaks of 56-73 steps
+    # in DHW and 90-99 in heating, and stays 0 outside the bursts. The older
+    # "sawtooth" reading was the same valve opening in short bursts. The
+    # unique_id keeps its old name so the recorded history stays attached.
+    { "unique_id": "unit_counter_ir27", "translation_key": "evi_valve_position", "name": "EVI Valve Position", "address": 27, "data_type": "uint16", "unit": "steps", "device_class": None, "function": 4, "scale": 1, "state_class": SensorStateClass.MEASUREMENT },
 
     # Unconfirmed registers from the 2026 TEC Modbus address-list PDF. Each one
     # was tested 2026-09-22 by forcing a DHW cycle (raised ST09 to trigger a
@@ -506,6 +519,34 @@ BINARY_SENSORS = [
     # tuned against, and the daily start count only shows it after the fact. Holds
     # nothing across a Home Assistant restart: the window is thirty minutes.
     { "unique_id": "rapid_restarts", "translation_key": "rapid_restarts", "name": "Rapid Compressor Restarts", "device_class": BinarySensorDeviceClass.PROBLEM, "calculated": True },
+    # Derived: the water circuit is restricted - the pump is pushed hard but the
+    # flow stays at the minimum, again and again.
+    #
+    # Built from the event of 2026-11-29 06:04: with the bedroom groups closed
+    # for winter, the last open upstairs zone closed and shut the whole upstairs
+    # manifold. Flow fell to 0.7-0.8 m3/h, the pump PID hunted between 64 and
+    # 90 % every 30-60 s, the differential bypass valve opened, the return
+    # jumped 5 K in 6 minutes and the compressor sat 84 minutes at 30 Hz with
+    # superheat under 1 K. None of the unit's own alarms fired: flow never fell
+    # below the AL17 threshold.
+    #
+    # Signature: at 80 % PWM or more an open circuit here moves 1.1 m3/h or more
+    # (defrost, start-up, DHW); on 29-11 it moved 0.7-0.8. A single such poll can
+    # be the flow meter lagging a pump step, so it takes RESTRICTED_FLOW_EPISODES
+    # separate episodes within RESTRICTED_FLOW_WINDOW_S. Defrost and DHW are
+    # excluded. The thresholds are this installation's; another system may
+    # need others.
+    { "unique_id": "restricted_flow", "translation_key": "restricted_flow", "name": "Restricted Water Flow", "device_class": BinarySensorDeviceClass.PROBLEM, "calculated": True },
+    # Derived: the main EEV has not moved for EEV_STUCK_SECONDS while suction
+    # superheat stays under LOW_SUCTION_SUPERHEAT_THRESHOLD.
+    #
+    # A regulating valve moves a few steps a minute. On 29-11 (06:20-07:34) and
+    # 30-11 (02:50-03:20) it parked at exactly 100 steps for 30-74 minutes with
+    # superheat 0.1-0.8 K: low superheat should close the valve, and it did not.
+    # Possibly an undocumented lock position; either way it is worth seeing
+    # every time it happens. Defrost is excluded: the valve is parked fully open
+    # there on purpose.
+    { "unique_id": "eev_stuck_low_superheat", "translation_key": "eev_stuck_low_superheat", "name": "EEV Stuck With Low Superheat", "device_class": BinarySensorDeviceClass.PROBLEM, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     # Derived: one of the empirical hard floors below has been crossed for the
     # debounce period. The same condition raises a Repairs notice; this sensor
     # is what an automation can hang a push notification on, because Repairs
@@ -568,6 +609,20 @@ PUMP_FLOW_FAULT_THRESHOLD = 0.3
 # Suction superheat below this (K) risks liquid returning to the compressor.
 LOW_SUCTION_SUPERHEAT_THRESHOLD = 2.0
 
+# Restricted water flow (see the binary sensor): PWM at or above this (%) with
+# flow at or below this (m3/h) is one episode; this many episodes within the
+# window (s) turn the sensor on.
+RESTRICTED_FLOW_PWM = 80.0
+RESTRICTED_FLOW_MAX = 0.8
+RESTRICTED_FLOW_EPISODES = 3
+RESTRICTED_FLOW_WINDOW_S = 600.0
+
+# The main EEV counts as stuck after this long (s) without a single step.
+EEV_STUCK_SECONDS = 600.0
+
+# Register readings arrive as raw x 0.1, so 0.8 can read 0.8000000000000002.
+READING_TOLERANCE = 0.05
+
 # --- Entity categories -----------------------------------------------------
 # Without these, all 87 entities land in one undifferentiated list on the
 # device page. Home Assistant renders CONFIG and DIAGNOSTIC in their own
@@ -587,7 +642,9 @@ _DIAGNOSTIC_SENSORS = frozenset({
     # Status bits from the discrete inputs.
     "secondary_pump", "primary_pump", "no4", "d07", "no1", "no8", "di31", "no6",
     # Unidentified, exposed for investigation only.
-    "unit_counter_ir16", "unit_counter_ir27",
+    "unit_counter_ir16",
+    # EVI valve: refrigerant-circuit internals, like the main EEV.
+    "unit_counter_ir27",
     # PDF-claimed registers disproved 2026-09-22 (read 0 under full compressor
     # load where the claimed value could not genuinely be 0) - see the comment
     # block above their definitions. Exposed only in case they ever start
@@ -599,7 +656,7 @@ _DIAGNOSTIC_SENSORS = frozenset({
 # Exposed so someone can help identify them, but off by default: they carry no
 # usable meaning yet and would otherwise sit on every dashboard as noise.
 _DISABLED_BY_DEFAULT = frozenset({
-    "unit_counter_ir16", "unit_counter_ir27",
+    "unit_counter_ir16",
     "unknown_ir19", "unknown_ir30", "unknown_ir32", "unknown_ir33",
     "unknown_ir36", "unknown_ir37", "unknown_ir47", "unknown_ir48",
 })
