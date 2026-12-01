@@ -620,6 +620,12 @@ RESTRICTED_FLOW_WINDOW_S = 600.0
 # The main EEV counts as stuck after this long (s) without a single step.
 EEV_STUCK_SECONDS = 600.0
 
+# EVI valve (IR 27) steps from which it counts as open, and at or below which
+# it counts as closed again. Between bursts it parks "armed" at 1-5 steps; real
+# bursts open to 50-75 in DHW and 90-99 in heating.
+EVI_OPEN_STEPS = 10
+EVI_CLOSED_STEPS = 5
+
 # Register readings arrive as raw x 0.1, so 0.8 can read 0.8000000000000002.
 READING_TOLERANCE = 0.05
 

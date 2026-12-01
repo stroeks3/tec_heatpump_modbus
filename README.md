@@ -323,7 +323,7 @@ When the compressor stops, eleven sensors freeze the run that just finished and 
 | **Last Cycle Tank Rise** | how far the tank actually came up |
 | **Last Cycle COP** | heat moved over electricity used, that cycle |
 | **Last Cycle Peak EVI Valve** | the widest the vapour-injection valve opened |
-| **Last Cycle EVI Openings** | how many times it opened from fully closed; a valve already open when the cycle started does not count |
+| **Last Cycle EVI Openings** | how many times it opened: past 10 steps after having been back at 5 or less. Between bursts the valve parks "armed" at 1–5 steps, which does not count. A valve already open when the cycle started does not count either |
 | **Last Cycle EEV Stuck Time** | minutes the main EEV sat still with low superheat (see *EEV Stuck With Low Superheat*) |
 
 Trend **Mean Suction Superheat** across cycles and you get a far better alarm than any instantaneous threshold: it tells you the machine is *deteriorating* rather than that it briefly dipped, which it does in the tail of every normal cycle.
