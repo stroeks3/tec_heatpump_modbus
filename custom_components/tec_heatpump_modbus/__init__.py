@@ -43,6 +43,8 @@ from .const import (
     RESTRICTED_FLOW_EPISODES,
     RESTRICTED_FLOW_WINDOW_S,
     EEV_STUCK_SECONDS,
+    EVI_OPEN_STEPS,
+    EVI_CLOSED_STEPS,
     READING_TOLERANCE,
 )
 from . import safety
@@ -1092,7 +1094,17 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             if evi is not None:
                 if c["peak_evi"] is None or evi > c["peak_evi"]:
                     c["peak_evi"] = evi
-                is_open = evi > 0
+                # Between bursts the valve sits "armed" at 1-5 steps and
+                # flickers there; counting every 0 -> 1 made 30 openings out
+                # of 9 real bursts on 2026-12-01. So it counts as open from
+                # EVI_OPEN_STEPS and as closed again at EVI_CLOSED_STEPS or
+                # less; in between it keeps its previous state.
+                if evi >= EVI_OPEN_STEPS:
+                    is_open = True
+                elif evi <= EVI_CLOSED_STEPS:
+                    is_open = False
+                else:
+                    is_open = c["evi_open"] if c["evi_open"] is not None else False
                 # An opening is closed -> open. The first reading of a cycle
                 # only sets the reference: a valve already open at the start
                 # opened in the previous cycle.

@@ -76,6 +76,15 @@ def test_cycle_counts_evi_openings_and_peak() -> None:
     assert data["cycle_evi_openings"] == 2
 
 
+def test_armed_flicker_is_not_an_opening() -> None:
+    """2026-12-01 09:32-10:00: 1-3 step flicker between bursts counted as openings."""
+    c = _coordinator()
+    evi = [0, 58, 20, 0, 1, 0, 2, 1, 0, 1, 2, 52, 30, 0, 1, 2, 1, 57, 3, 0, 1, 3, 8, 12, 6, 9, 0]
+    data = _run_cycle(c, [_cycle_sample(55, v) for v in evi] + [_cycle_sample(0, 0)])
+    assert data["cycle_evi_openings"] == 4
+    assert data["cycle_peak_evi"] == 58
+
+
 def test_a_valve_open_at_the_cycle_start_is_not_an_opening() -> None:
     c = _coordinator()
     evi = [30, 20, 0] + [0] * 10
