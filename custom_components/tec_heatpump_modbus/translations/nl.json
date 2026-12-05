@@ -43,7 +43,8 @@
           "timeout": "Time-out (seconden)",
           "climate_writes": "Thermostaat mag het verwarm-/koelsetpoint schrijven",
           "water_heater_writes": "Boiler mag het tapwatersetpoint schrijven",
-          "safety_repairs": "Toon een melding als een veiligheidsvloer wordt onderschreden (EV06, CM16, CM13) of het inverteralarm vastklikt"
+          "safety_repairs": "Toon een melding als een veiligheidsvloer wordt onderschreden (EV06, CM16, CM13) of het inverteralarm vastklikt",
+          "dhw_water_limit": "ST21 tapwater-watergrens, zoals ingesteld op het paneel (scherm F20, °C)"
         }
       }
     }

@@ -148,7 +148,7 @@ class TECHeatPumpWaterHeater(CoordinatorEntity[TECHeatPumpCoordinator], WaterHea
         return {
             "heating": data.get("operational_state") == STATE_DHW,
             "element_on": bool(data.get("no8")) if data.get("no8") is not None else None,
-            "water_limit": data.get("st21"),
+            "water_limit": data.get("dhw_water_limit"),
             "restart_threshold": data.get("dhw_restart_threshold"),
             "writes_enabled": self._writes_enabled,
         }

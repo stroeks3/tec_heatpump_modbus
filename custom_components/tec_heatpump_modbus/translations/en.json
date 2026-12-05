@@ -43,7 +43,8 @@
           "timeout": "Timeout (seconds)",
           "climate_writes": "Thermostat may write the heating/cooling setpoint",
           "water_heater_writes": "Water heater may write the DHW setpoint",
-          "safety_repairs": "Show a notice when a safety floor is crossed (EV06, CM16, CM13) or the inverter alarm latches"
+          "safety_repairs": "Show a notice when a safety floor is crossed (EV06, CM16, CM13) or the inverter alarm latches",
+          "dhw_water_limit": "ST21 DHW water limit, as set on the panel (screen F20, °C)"
         }
       }
     }
@@ -290,7 +291,7 @@
         "name": "Fan Speed"
       },
       "st21": {
-        "name": "DHW Water Limit"
+        "name": "HR 100 High Temp Setting"
       },
       "eev_step": {
         "name": "EEV Position"

@@ -117,7 +117,9 @@ def _limited_sensor(state, outlet, limit):
     coordinator.data = {
         "operational_state": state,
         "b2": outlet,
-        "st21": limit,
+        "dhw_water_limit": limit,
+        # HR 100 reads 58.0 whatever ST21 is (disproven 2026-12-02): must be ignored.
+        "st21": 58.0,
     }
     return TECHeatPumpBinarySensor(coordinator, LIMITED)
 
@@ -171,3 +173,12 @@ def test_en_translations_match_strings() -> None:
     strings = json.loads((base / "strings.json").read_text(encoding="utf-8"))
     en = json.loads((base / "translations" / "en.json").read_text(encoding="utf-8"))
     assert en == strings
+
+
+def test_the_limit_comes_from_the_option_not_hr_100() -> None:
+    """2026-12-02: ST21 set to 56 on the panel while HR 100 stayed 58.0.
+
+    At outlet 55.7 in DHW the cycle is at the real ceiling; judged against
+    HR 100 it would not count as limited.
+    """
+    assert _limited_sensor(DHW_STATE, 55.7, 56.0).is_on is True

@@ -4,7 +4,12 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from custom_components.tec_heatpump_modbus import TECHeatPumpCoordinator
-from custom_components.tec_heatpump_modbus.const import SENSORS, STATE_DHW
+from custom_components.tec_heatpump_modbus.const import (
+    CONF_DHW_WATER_LIMIT,
+    DEFAULT_DHW_WATER_LIMIT,
+    SENSORS,
+    STATE_DHW,
+)
 
 HEATING, STANDBY = 1, 5
 SEASON_HEATING, SEASON_COOLING = 0, 1
@@ -15,9 +20,12 @@ REGISTERS = {
 }
 
 
-def _run(**overrides):
+def _run(options=None, **overrides):
     data = {**REGISTERS, "operational_state": HEATING, "mode": SEASON_HEATING, **overrides}
-    TECHeatPumpCoordinator._add_setpoints(MagicMock(spec=TECHeatPumpCoordinator), data)
+    coordinator = MagicMock(spec=TECHeatPumpCoordinator)
+    opts = options or {}
+    coordinator.option.side_effect = lambda key, default: opts.get(key, default)
+    TECHeatPumpCoordinator._add_setpoints(coordinator, data)
     return data
 
 
@@ -71,3 +79,12 @@ def test_every_setpoint_sensor_has_a_producer() -> None:
     data = _run()
     for key in keys:
         assert key in data
+
+
+def test_dhw_water_limit_defaults_to_the_factory_st21() -> None:
+    assert _run()["dhw_water_limit"] == DEFAULT_DHW_WATER_LIMIT == 55.0
+
+
+def test_dhw_water_limit_follows_the_option() -> None:
+    """ST21 has no register; the panel value is entered as an option."""
+    assert _run(options={CONF_DHW_WATER_LIMIT: 56})["dhw_water_limit"] == 56.0

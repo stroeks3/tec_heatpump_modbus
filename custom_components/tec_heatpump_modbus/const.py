@@ -20,6 +20,12 @@ CONF_CLIMATE_WRITES = "climate_writes"
 CONF_WATER_HEATER_WRITES = "water_heater_writes"
 # Option: raise Repairs notices when a safety floor is crossed (default on).
 CONF_SAFETY_REPAIRS = "safety_repairs"
+# Option: ST21, the water-temperature ceiling during DHW (panel screen F20). It has
+# no Modbus address (HR 100 was taken for it until 2026-12-02, when ST21 moved
+# 58 -> 56 on the panel and HR 100 stayed at 58.0), so the user enters it here.
+# Default is the factory value from the QRS07/QRS11 manual.
+CONF_DHW_WATER_LIMIT = "dhw_water_limit"
+DEFAULT_DHW_WATER_LIMIT = 55.0
 
 # Default values
 DEFAULT_NAME = "TEC Heat Pump"
@@ -198,15 +204,13 @@ SENSORS = [
     # CN02 (HR 8, minimum fan speed) = 2.8 V, with CN01 (HR 7, maximum) = 3.7 V well
     # above the peak. So it is volts at scale 0.01, and 0 whenever the fan is off.
     { "unique_id": "fan_speed", "translation_key": "fan_speed", "name": "Fan Speed", "address": 15, "data_type": "int16", "unit": "V", "device_class": SensorDeviceClass.VOLTAGE, "function": 4, "scale": 0.01, "state_class": SensorStateClass.MEASUREMENT },
-    # HR 100 = ST21, the absolute water-temperature ceiling the unit holds itself to
-    # during DHW. It is what actually ends a DHW cycle: once the tank is warm enough
-    # that reaching it would need water above this figure, the compressor stops and
-    # retries after its minimum-off time. Measured 2026-08-22: two consecutive stops
-    # both at an outlet of 58.1 against ST21 = 58.0.
-    # Read-only here. The manual has it as a PGDX-panel parameter, and writing it is
-    # the wrong lever anyway - discharge was already 101 C and high pressure 37 bar at
-    # those stops.
-    { "unique_id": "st21", "translation_key": "st21", "name": "DHW Water Limit", "address": 100, "data_type": "int16", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "function": 3, "scale": 0.1, "state_class": SensorStateClass.MEASUREMENT },
+    # HR 100: reads 58.0 and does not move. Long taken for ST21 (the DHW water
+    # ceiling), disproven 2026-12-02: ST21 set 58 -> 56 on panel F20 and HR 100 stayed
+    # 58.0; AR03 (HR 45) set 58.0 -> 57.9 the same evening, HR 100 stayed too. Best
+    # guess ST61 "high temp setting" (RS04 manual, default 58), unconfirmed. Kept under
+    # its old unique_id so the history survives; the DHW limit itself is now an option
+    # (CONF_DHW_WATER_LIMIT).
+    { "unique_id": "st21", "translation_key": "st21", "name": "HR 100 High Temp Setting", "address": 100, "data_type": "int16", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "function": 3, "scale": 0.1, "state_class": SensorStateClass.MEASUREMENT },
     { "unique_id": "eev_step", "translation_key": "eev_step", "name": "EEV Position", "address": 11, "data_type": "int16", "unit": "steps", "device_class": None, "function": 4, "scale": 1, "state_class": SensorStateClass.MEASUREMENT },
     # Both superheat registers carry "requires_compressor": with the compressor
     # stopped they keep reporting, but the number means nothing - suction superheat
@@ -600,7 +604,8 @@ MODE_COOLING = 1
 # Fallback DHW setpoint range (C) when ST15/ST16 do not read.
 DHW_TEMP_FALLBACK = (30.0, 80.0)
 
-# How close the outlet must get to ST21 before the cycle counts as limited (K).
+# How close the outlet must get to ST21 (the dhw_water_limit option) before the
+# cycle counts as limited (K).
 DHW_WATER_LIMIT_MARGIN = 0.5
 
 # Below this flow, with the pump commanded on, water is not circulating (m³/h).

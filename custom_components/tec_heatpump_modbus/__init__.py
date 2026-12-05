@@ -38,6 +38,8 @@ from .const import (
     STATE_DEFROST,
     STATE_DHW,
     CONF_SAFETY_REPAIRS,
+    CONF_DHW_WATER_LIMIT,
+    DEFAULT_DHW_WATER_LIMIT,
     RESTRICTED_FLOW_PWM,
     RESTRICTED_FLOW_MAX,
     RESTRICTED_FLOW_EPISODES,
@@ -1084,6 +1086,8 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             else _diff(data.get("st02"), data.get("st04"), -1)
         )
         data["dhw_restart_threshold"] = _diff(data.get("st09"), data.get("st10"), -1)
+        # ST21 has no register (see CONF_DHW_WATER_LIMIT): the configured value.
+        data["dhw_water_limit"] = float(self.option(CONF_DHW_WATER_LIMIT, DEFAULT_DHW_WATER_LIMIT))
 
     def _track_cycle(self, data: dict, dt_s: float) -> None:
         """Accumulate per-cycle statistics, and freeze them when it ends.

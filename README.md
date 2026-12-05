@@ -20,7 +20,7 @@ Highlights, each described in full under [Available Entities](#available-entitie
 
 - **Refrigerant circuit diagnostics** — suction and discharge superheat plus expansion-valve position, the earliest warning you get for a drifting charge or liquid returning to the compressor
 - **Performance sensors** — live thermal power and COP, hourly and daily energy-weighted COP, and the unit's own energy counters
-- **Season Mode and DHW Water Limit** — two firmware parameters that were previously only visible on the PGDX panel, and that explain a lot of otherwise puzzling behaviour
+- **Season Mode** — a firmware parameter that was previously only visible on the PGDX panel, and that explains a lot of otherwise puzzling behaviour
 - **Compressor diagnostics** — requested versus actual frequency, so you can watch the firmware throttle for pressure or discharge protection
 - **Compressor starts and runtime per day** — whether the machine runs nicely without a lot of start/stops, with yesterday alongside today for comparison
 - **23 additional writable settings**, confirmed address-by-address against the supplier installation manual — cooling-mode compressor limits, outdoor fan control, the full defrost tuning block, anti-freeze protection, DHW anti-legionella interval and the pump-flow alarm delay
@@ -186,7 +186,7 @@ You can add multiple TEC heat pumps by configuring each with a unique name:
 
 #### From the unit's registers (28)
 
-Water inlet and outlet, ambient, suction and discharge temperature, DHW tank, low and high pressure, water flow, compressor frequency (actual and requested), compressor power, compressor current (motor and AC), pump PWM, fan speed, EEV position, suction and discharge superheat, room temperature, operating hours, operating state, the two unit energy counters, two unidentified counters, plus **Season Mode** and **DHW Water Limit**.
+Water inlet and outlet, ambient, suction and discharge temperature, DHW tank, low and high pressure, water flow, compressor frequency (actual and requested), compressor power, compressor current (motor and AC), pump PWM, fan speed, EEV position, suction and discharge superheat, room temperature, operating hours, operating state, the two unit energy counters, two unidentified counters, plus **Season Mode** and **HR 100 High Temp Setting**.
 
 Several of these deserve explanation:
 
@@ -202,7 +202,9 @@ Several of these deserve explanation:
 
 > It is called Season Mode, not Operating Mode, on purpose: it reads `Cooling` all summer regardless of what the unit is doing at that moment. For the current activity use **Operating State**.
 
-**DHW Water Limit** — ST21, the absolute water temperature the unit holds itself to while heating hot water. This is what actually ends a DHW cycle: once the tank is warm enough that reaching it would need water hotter than this, the compressor stops and retries after its minimum-off time. If your hot-water cycles keep restarting a few minutes apart without reaching setpoint, compare this figure with **Water Outlet** — they will be equal at every stop.
+**HR 100 High Temp Setting** — a holding register that reads 58.0 and has not moved. It was long taken for ST21, the DHW water-temperature ceiling (shown as *DHW Water Limit* up to 2026.12.01-beta.2). That was disproven: with ST21 changed from 58 to 56 on the panel, and AR03 from 58.0 to 57.9, HR 100 stayed at 58.0. The best guess is ST61 "high temp setting", unconfirmed. The entity keeps its unique ID so its history stays.
+
+**ST21 (DHW water limit)** has no Modbus address on this unit. It is the water temperature the unit holds itself to while heating hot water, and what actually ends a DHW cycle near the top of the tank. Enter the value from the panel (Manufacture menu, screen F20; factory 55 °C) in the integration options. **DHW Limited By Water Temp** and the water heater's `water_limit` attribute use that value.
 
 **Unit Thermal Energy Total / Unit Electrical Energy Total** — the heat pump's own cumulative energy counters, so COP no longer has to be reconstructed from a power register with 0.1 kW resolution. Confirmed against independently integrated energy over a 77-minute DHW cycle: 3.73 against 3.59. Two caveats: they update roughly every 20 minutes of compressor runtime rather than continuously, so do not read them over a short window; and being 16-bit at 0.1 kWh they wrap every 6553.5 kWh, which makes the absolute readings useless as lifetime totals but leaves them perfectly good as an incremental source.
 
