@@ -81,6 +81,10 @@ SAFETY_LEARN_MORE_URL = "https://github.com/stroeks3/tec_heatpump_modbus#safety-
 # would drag every average down without describing a real cycle.
 MIN_CYCLE_SECONDS = 300.0
 
+# A cycle saved at shutdown is only continued if Home Assistant was back
+# within this many seconds (see _restore_cycle).
+CYCLE_RESTORE_MAX_AGE_S = 900.0
+
 
 type TECHeatPumpConfigEntry = ConfigEntry[TECHeatPumpCoordinator]
 
@@ -371,6 +375,7 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         stored = await self._store.async_load()
         if stored:
             self._last_cycle = stored.pop("last_cycle", None) or {}
+            self._cycle = self._restore_cycle(stored.pop("cycle", None))
             daily = stored.pop("daily", None)
             if daily:
                 self._daily.update(daily)
@@ -383,6 +388,29 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             self._last_defrost_start = stored.pop("last_defrost_start", None)
             self._last_defrost_interval = stored.pop("last_defrost_interval", None)
             self._energy.update(stored)
+
+    @staticmethod
+    def _restore_cycle(stored: dict | None) -> dict | None:
+        """Take back a cycle that was running when Home Assistant stopped.
+
+        Only after a short gap: on a restart the compressor keeps running and
+        the cycle simply continues. After a longer outage the compressor may
+        have stopped and started again in between, and gluing the halves
+        together would describe a run that never happened, so the stored
+        cycle is dropped and the next start opens a fresh one. The periodic
+        save runs every five minutes and a clean shutdown saves at once, so
+        CYCLE_RESTORE_MAX_AGE_S leaves room for both.
+        """
+        if not stored:
+            return None
+        cycle = dict(stored)
+        saved_at = dt_util.parse_datetime(cycle.pop("saved_at", "") or "")
+        if saved_at is None:
+            return None
+        age = (dt_util.utcnow() - saved_at).total_seconds()
+        if not 0 <= age <= CYCLE_RESTORE_MAX_AGE_S:
+            return None
+        return cycle
 
     async def async_close(self) -> None:
         """Close the Modbus connection (called on unload)."""
@@ -699,6 +727,13 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         return {
             **self._energy,
             "last_cycle": dict(self._last_cycle),
+            # The running cycle, stamped so a restore can tell a quick restart
+            # from a long outage (see _restore_cycle).
+            "cycle": (
+                {**self._cycle, "saved_at": dt_util.utcnow().isoformat()}
+                if self._cycle is not None
+                else None
+            ),
             "daily": dict(self._daily),
             "was_running": self._was_running,
             "last_hot_tank": self._last_hot,

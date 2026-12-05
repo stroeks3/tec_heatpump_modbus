@@ -330,7 +330,7 @@ Trend **Mean Suction Superheat** across cycles and you get a far better alarm th
 
 Two design notes. Superheat is averaged over running samples only, the same gate the sensor itself applies. And runs shorter than five minutes are skipped: against the ST21 ceiling the firmware produces one- and two-minute retries that are all tail, and summarising those would report a far worse machine than the one that actually ran.
 
-The summary is persisted, so a restart or an update does not cost you a cycle.
+The summary is persisted, so a restart or an update does not cost you a cycle. Since 2026.12.01 the cycle that is still running is saved too: when Home Assistant is back within 15 minutes, as after a restart or an update, the run simply continues and its summary covers the whole of it. After a longer outage the half that was saved is dropped, because the compressor may have stopped and started again in between, and the next start opens a fresh cycle.
 
 **Compression Ratio** is discharge pressure over suction pressure. It is what actually sets the discharge temperature, so it explains the peaks the other sensors only show you after the fact.
 
