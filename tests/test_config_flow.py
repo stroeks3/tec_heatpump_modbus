@@ -12,6 +12,7 @@ from custom_components.tec_heatpump_modbus.const import (
     CONF_CLIMATE_WRITES,
     CONF_DELAY,
     CONF_DEVICE_ID,
+    CONF_DHW_WATER_LIMIT,
     CONF_NAME,
     CONF_TIMEOUT,
     CONF_WATER_HEATER_WRITES,
@@ -112,12 +113,15 @@ async def test_options_flow_stores_writes_and_polling(hass: HomeAssistant, mock_
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {CONF_DELAY: 10, CONF_TIMEOUT: 5, CONF_CLIMATE_WRITES: False, CONF_WATER_HEATER_WRITES: True},
+        {CONF_DELAY: 10, CONF_TIMEOUT: 5, CONF_CLIMATE_WRITES: False, CONF_WATER_HEATER_WRITES: True,
+         CONF_DHW_WATER_LIMIT: 56},
     )
     await hass.async_block_till_done()
     assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_CLIMATE_WRITES] is False
     assert entry.options[CONF_DELAY] == 10
+    # ST21 has no register: the panel value is stored as an option.
+    assert entry.options[CONF_DHW_WATER_LIMIT] == 56.0
     # The reload picked the new interval up.
     assert entry.runtime_data.update_interval.total_seconds() == 10
 

@@ -115,7 +115,7 @@ class TECHeatPumpBinarySensor(CoordinatorEntity[TECHeatPumpCoordinator], BinaryS
         if self.entity_description.key == "dhw_water_limited":
             state = self.coordinator.data.get("operational_state")
             outlet = self.coordinator.data.get("b2")
-            limit = self.coordinator.data.get("st21")
+            limit = self.coordinator.data.get("dhw_water_limit")
             if state is None or outlet is None or limit is None:
                 return None
             # Only meaningful while heating hot water.
@@ -187,10 +187,10 @@ class TECHeatPumpBinarySensor(CoordinatorEntity[TECHeatPumpCoordinator], BinaryS
             attrs["suction_superheat"] = self.coordinator.data.get("suction_superheat")
             attrs["compressor_frequency"] = self.coordinator.data.get("compressor")
         elif self.entity_description.key == "dhw_water_limited":
-            attrs["derived_from"] = "water_outlet + dhw_water_limit + operating_state"
+            attrs["derived_from"] = "water_outlet + dhw_water_limit option (ST21) + operating_state"
             attrs["margin"] = DHW_WATER_LIMIT_MARGIN
             attrs["water_outlet"] = self.coordinator.data.get("b2")
-            attrs["dhw_water_limit"] = self.coordinator.data.get("st21")
+            attrs["dhw_water_limit"] = self.coordinator.data.get("dhw_water_limit")
         elif self.entity_description.key == "rapid_restarts":
             attrs["derived_from"] = "compressor starts"
             attrs["starts_in_window"] = self.coordinator.data.get("starts_in_window")
