@@ -78,6 +78,10 @@ class TECHeatPumpSensor(CoordinatorEntity[TECHeatPumpCoordinator], SensorEntity)
 
         value = self.coordinator.data.get(self.entity_description.key)
 
+        if self._sensor_config.get("zero_as_unknown") and value == 0:
+            # Nothing connected: the register reads 0, not a measurement.
+            return None
+
         if "value_map" in self._sensor_config and value is not None:
             return self._sensor_config["value_map"].get(value, value)
 
