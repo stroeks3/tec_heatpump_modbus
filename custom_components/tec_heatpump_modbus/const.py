@@ -171,7 +171,13 @@ SENSORS = [
     # at 55 Hz full load during a forced DHW cycle: stayed 0 throughout, which a
     # real evaporating temperature could not do. That PDF's register map does
     # not match this unit — see the disproved entries below.
-    { "unique_id": "room_temperature", "translation_key": "room_temperature", "name": "Room Temperature", "address": 9, "data_type": "int16", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "function": 4, "scale": 0.1, "state_class": SensorStateClass.MEASUREMENT },
+    #
+    # IR9 is filled only by a room probe wired to the unit's own controller.
+    # Without one it reads exactly 0, which would show as a real 0.0 °C room
+    # (GitHub issue #29: a wireless thermostat does not report here either; it
+    # only switches a heat-demand contact). "zero_as_unknown" reports that as
+    # unknown. A real room at exactly 0.0 °C is not a case worth keeping.
+    { "unique_id": "room_temperature", "translation_key": "room_temperature", "name": "Room Temperature", "address": 9, "data_type": "int16", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "function": 4, "scale": 0.1, "state_class": SensorStateClass.MEASUREMENT, "zero_as_unknown": True },
     { "unique_id": "compressor", "translation_key": "compressor", "name": "Compressor Frequency", "address": 13, "data_type": "int16", "unit": "Hz", "device_class": SensorDeviceClass.FREQUENCY, "function": 4, "scale": 1, "state_class": SensorStateClass.MEASUREMENT },
     { "unique_id": "y3", "translation_key": "y3", "name": "Pump PWM", "address": 14, "data_type": "int16", "unit": "%", "device_class": None, "function": 4, "scale": 0.1, "state_class": SensorStateClass.MEASUREMENT },
     { "unique_id": "b4", "translation_key": "b4", "name": "DHW Tank", "address": 17, "data_type": "int16", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "function": 4, "scale": 0.1, "state_class": SensorStateClass.MEASUREMENT },

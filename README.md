@@ -196,6 +196,8 @@ Several of these deserve explanation:
 >
 > Why this matters: read unfiltered, one DHW cycle showed 45% of samples below 2.0 K with a minimum of −5.6 K. The same cycle, counting only samples with the compressor running, gave 6% and +0.2 K. A factor seven, in the alarming direction.
 
+**Room Temperature** is filled only by a room probe wired to the unit's own controller. A wireless room thermostat (Salus and the like) does not report here: it only switches a heat-demand contact on the unit, its temperature never reaches the controller. Without a wired probe the register reads 0, which the sensor shows as unknown rather than as 0.0 °C. The integration does not regulate on room temperature: the unit regulates on water temperature (ST02). To steer on the room, put a temperature sensor in Home Assistant and write ST02 from your own automation.
+
 **EEV Position** — the electronic expansion valve's step position. Read it next to the superheat figures: a valve pinned at an end stop has run out of room to regulate, which the superheat alone would not tell you.
 
 **Season Mode** — whether the unit is set to `Heating` or `Cooling`. This is the firmware's own mode flag (HR 1), set on the PGDX panel and until now only visible there. Read-only over Modbus.
