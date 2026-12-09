@@ -108,6 +108,8 @@ A WiFi module (Modbus RTU to TCP/IP gateway) is essential to enable communicatio
    - **Stop Bits:** 2
    - **TCP Port:** **502** (standard Modbus TCP port)
 
+   > ⚠️ **Use 9600 / 8 / Even / 2, even if your TEC documentation says otherwise.** Supplier documentation that reaches users can list other parity and stop-bit settings. With those the gateway sends requests but the heat pump never answers, and swapping A and B does not help. Confirmed on the RS07V/LF and by another user on a different TEC model ([#20](https://github.com/stroeks3/tec_heatpump_modbus/issues/20)).
+
 3. **Network Settings:**
    - Note the module's **IP address** (you'll need this for Home Assistant)
    - Configure static IP or DHCP reservation (recommended for stability)
@@ -574,7 +576,7 @@ Writable settings moved from `sensor.*` to `number.*` entities (**breaking chang
 - ✅ Check network connectivity between Home Assistant and WiFi module
 - ✅ Ensure Device ID matches heat pump configuration (typically 9)
 - ✅ Verify WiFi module is powered and connected to network
-- ✅ Check WiFi module Modbus settings (baud rate, protocol)
+- ✅ Check WiFi module Modbus settings: 9600 baud, 8 data bits, **Even** parity, **2** stop bits (other values from supplier documentation do not work)
 - ✅ Try increasing timeout value in integration settings
 - ✅ Restart WiFi module and check LED indicators
 
@@ -595,7 +597,7 @@ Writable settings moved from `sensor.*` to `number.*` entities (**breaking chang
 ### WiFi Module Issues
 
 - **Can't connect to module:** Verify power supply and WiFi connection
-- **Communication timeouts:** Check baud rate matches heat pump (usually 9600)
+- **Communication timeouts:** Check the serial settings: 9600 / 8 / Even / 2. Requests going out with no answer usually means wrong parity or stop bits, not wiring
 - **Intermittent connection:** Consider assigning static IP or DHCP reservation
 - **No data from heat pump:** Verify correct wiring polarity (A+/B-)
 
