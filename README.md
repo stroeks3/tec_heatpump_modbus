@@ -57,6 +57,8 @@ The **setup dialog** is available in English and Dutch.
 - Home Assistant 2025.10.0 or newer
 - Network connectivity between Home Assistant and heat pump
 
+Built and tested on the **TEC RS07V/LF**. Running a different TEC model? See what others found, or add yours, in [Which TEC heat pump do you run?](https://github.com/stroeks3/tec_heatpump_modbus/discussions/39)
+
 ## 📡 WiFi Module Setup (Required)
 
 **⚠️ CRITICAL: This integration cannot work without a WiFi module!**
