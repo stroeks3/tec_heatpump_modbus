@@ -531,6 +531,14 @@ That has a visible consequence worth knowing about. Home Assistant's integration
 
 Versions up to and including `v2.3.0-beta.1` used semantic versioning. `2026.08.01` was the first CalVer release; the scheme will not change back, because going from `2026.08.x` to `3.0.0` would read as a downgrade to HACS.
 
+### Upgrading to 2026.12.01 or later
+
+IR 27 is now **EVI Valve Position** with the unit `steps`; before it had no unit. The entity id and history stay, but Home Assistant then stops building long-term statistics for it and logs:
+
+> The unit of sensor.<device>_unit_counter_ir27 (steps) cannot be converted to the unit of previously compiled statistics (None)
+
+Fix it once under **Developer tools → Statistics**: the sensor is listed with an issue; choose **Fix issue** and update the unit to `steps`. Recent history and graphs are not affected, only the hourly and daily statistics.
+
 ### ⚠️ Upgrading to 2026.08.05
 
 **`Pump Speed Feedback` is renamed to `Fan Speed`** (breaking, but it only existed in 2026.08.04, for one day).
