@@ -40,6 +40,8 @@ from .const import (
     CONF_SAFETY_REPAIRS,
     CONF_DHW_WATER_LIMIT,
     DEFAULT_DHW_WATER_LIMIT,
+    CONF_DHW_PRESSURE_LIMIT,
+    DEFAULT_DHW_PRESSURE_LIMIT,
     RESTRICTED_FLOW_PWM,
     RESTRICTED_FLOW_MAX,
     RESTRICTED_FLOW_EPISODES,
@@ -86,6 +88,26 @@ MIN_CYCLE_SECONDS = 300.0
 # A cycle saved at shutdown is only continued if Home Assistant was back
 # within this many seconds (see _restore_cycle).
 CYCLE_RESTORE_MAX_AGE_S = 900.0
+
+# A DHW run shorter than this is not summarised: like the short compressor
+# retries, a run of a minute or two is all start and no tank.
+DHW_RUN_MIN_SECONDS = 180.0
+
+# After a failed poll (dropped connection, socket timeout) the coordinator
+# reconnects and reads once more after this pause, before giving up and
+# letting every entity go unavailable. Seen on this unit: the gateway resets
+# the connection about once a week and recovers within seconds.
+POLL_RETRY_DELAY_S = 1.0
+
+# Ranges read raw for the diagnostics download: (function code, first address,
+# count). Wider than the known registers, so a different TEC model can show
+# what sits around them. Reading only; nothing is written.
+RAW_DUMP_RANGES = (
+    (3, 0, 250),
+    (4, 0, 100),
+    (1, 1, 130),
+    (2, 1, 99),
+)
 
 
 type TECHeatPumpConfigEntry = ConfigEntry[TECHeatPumpCoordinator]
@@ -270,7 +292,17 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             # Sum and count of today's defrost intervals, for the daily mean.
             "defrost_interval_s": 0.0,
             "defrost_interval_n": 0,
+            # Polls that needed a reconnect-and-retry, same day boundaries.
+            "poll_retries": 0,
         }
+        # Retries since Home Assistant started, for the diagnostics download.
+        self._poll_retries_total = 0
+        # Running accumulator for the current DHW run and the frozen summary of
+        # the last completed one. A compressor cycle often mixes heating and
+        # DHW (one ran 30 hours with three DHW runs in it), so DHW gets its own
+        # summary. Persisted like the cycle.
+        self._dhw_run: dict[str, Any] | None = None
+        self._last_dhw_run: dict[str, Any] = {}
         # ISO start of the most recent defrost and the interval (min) between
         # the last two starts. Persisted, so a restart does not lose the
         # reference point for the next interval.
@@ -378,6 +410,8 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         if stored:
             self._last_cycle = stored.pop("last_cycle", None) or {}
             self._cycle = self._restore_cycle(stored.pop("cycle", None))
+            self._last_dhw_run = stored.pop("last_dhw_run", None) or {}
+            self._dhw_run = self._restore_cycle(stored.pop("dhw_run", None))
             daily = stored.pop("daily", None)
             if daily:
                 self._daily.update(daily)
@@ -422,151 +456,175 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             self._client = None
 
     async def _async_update_data(self) -> dict:
-        """Fetch data from API endpoint."""
+        """Fetch data from the unit, with one reconnect-and-retry.
+
+        A dropped connection or a socket timeout used to fail the poll at
+        once, and Home Assistant then marks every entity unavailable until the
+        next poll. On this unit the gateway resets the connection about once
+        a week and is back within seconds, so one fresh connection and one
+        more read after POLL_RETRY_DELAY_S covers almost all of it. A second
+        failure fails the poll as before: unavailable keeps meaning that the
+        connection is really gone.
+
+        A Modbus error *answer* on one block is not retried here: that is the
+        unit replying, not the line failing, and the block is handled where it
+        is read (unknown, or the slow cache).
+        """
+        async with self._modbus_lock:
+            for attempt in (1, 2):
+                try:
+                    client = await self._async_get_client()
+                    data = await self._async_read_all(client)
+                    break
+                except Exception as err:
+                    # Drop the socket so the next attempt reconnects cleanly
+                    await self._async_drop_client()
+                    if attempt == 2:
+                        if isinstance(err, UpdateFailed):
+                            raise
+                        raise UpdateFailed(f"Error communicating with device: {err}") from err
+                    self._daily["poll_retries"] = self._daily.get("poll_retries", 0) + 1
+                    self._poll_retries_total += 1
+                    _LOGGER.debug("Poll failed (%s); reconnecting and retrying once", err)
+                    await asyncio.sleep(POLL_RETRY_DELAY_S)
+
+        self._add_calculated_values(data)
+        return data
+
+    async def _async_read_all(self, client) -> dict:
+        """Read every register group once. Must hold self._modbus_lock."""
         all_entities = SENSORS + BINARY_SENSORS + NUMBERS + SWITCHES
         data = {}
 
-        async with self._modbus_lock:
-            client = await self._async_get_client()
-            try:
-                # Group entities by device_id and function code for efficient batch reading
-                entity_groups = defaultdict(list)
-                for entity_config in all_entities:
-                    function_code = entity_config.get("function")
-                    # Fallback for switches: use function 2 (read discrete inputs) for coils
-                    if not function_code and entity_config.get("register_type") == REGISTER_TYPE_COIL:
-                        function_code = 2
-                    if not function_code:
-                        continue
-                    key = (self.device_id, function_code)
-                    entity_groups[key].append(entity_config)
+        # Group entities by device_id and function code for efficient batch reading
+        entity_groups = defaultdict(list)
+        for entity_config in all_entities:
+            function_code = entity_config.get("function")
+            # Fallback for switches: use function 2 (read discrete inputs) for coils
+            if not function_code and entity_config.get("register_type") == REGISTER_TYPE_COIL:
+                function_code = 2
+            if not function_code:
+                continue
+            key = (self.device_id, function_code)
+            entity_groups[key].append(entity_config)
 
-                # Decide once per poll whether the slow group is due, so every
-                # slow function code in this cycle is treated consistently.
-                now_m = time.monotonic()
-                slow_due = (
-                    self._slow_read_due
-                    or self._slow_last_read is None
-                    or (now_m - self._slow_last_read) >= SLOW_READ_INTERVAL_S
+        # Decide once per poll whether the slow group is due, so every
+        # slow function code in this cycle is treated consistently.
+        now_m = time.monotonic()
+        slow_due = (
+            self._slow_read_due
+            or self._slow_last_read is None
+            or (now_m - self._slow_last_read) >= SLOW_READ_INTERVAL_S
+        )
+        slow_read_ok = True
+
+        for (device_id, function_code), entities in entity_groups.items():
+            if function_code in SLOW_FUNCTIONS and not slow_due:
+                # Serve from the previous read. Missing keys stay absent
+                # rather than being written as None, so a genuine read
+                # failure still surfaces as unknown.
+                for entity in entities:
+                    uid = entity["unique_id"]
+                    if uid in self._slow_cache:
+                        data[uid] = self._slow_cache[uid]
+                continue
+
+            modbus_func_map = {
+                1: client.read_coils,
+                2: client.read_discrete_inputs,
+                3: client.read_holding_registers,
+                4: client.read_input_registers,
+            }
+            read_func = modbus_func_map.get(function_code)
+            if not read_func:
+                continue
+
+            min_addr = min(s["address"] for s in entities)
+            max_addr = max(s["address"] for s in entities)
+
+            if function_code in (1, 2):
+                # Bit reads: chunked, sparse addresses allowed
+                bits_by_addr = {}
+                addr = min_addr
+                while addr <= max_addr:
+                    chunk = min(MAX_BITS_PER_READ, max_addr - addr + 1)
+                    result = await self.hass.async_add_executor_job(
+                        lambda a=addr, c=chunk: read_func(address=a, count=c, device_id=device_id)
+                    )
+                    if result.isError():
+                        if function_code not in self._logged_read_errors:
+                            self._logged_read_errors.add(function_code)
+                            _LOGGER.warning(
+                                f"Modbus error reading function {function_code} at {addr}: {result}"
+                            )
+                    else:
+                        self._logged_read_errors.discard(function_code)
+                        for i in range(chunk):
+                            bits_by_addr[addr + i] = result.bits[i]
+                    addr += chunk
+                for entity in entities:
+                    data[entity["unique_id"]] = bits_by_addr.get(entity["address"])
+                continue
+
+            # Register reads: chunked, like the bit reads above. Modbus
+            # FC03/FC04 allow at most 125 registers per read; spanning
+            # min..max in one request breaks the moment that span exceeds
+            # 125 (it did in 2026.09 once CN21/CN22 at HR 125/126 pushed
+            # the holding-register block past the limit, taking the whole
+            # integration into setup_retry). Chunking removes that ceiling.
+            registers_by_addr = {}
+            chunk_failed = False
+            addr = min_addr
+            while addr <= max_addr:
+                chunk = min(MAX_REGISTERS_PER_READ, max_addr - addr + 1)
+                result = await self.hass.async_add_executor_job(
+                    lambda a=addr, c=chunk: read_func(address=a, count=c, device_id=device_id)
                 )
-                slow_read_ok = True
-
-                for (device_id, function_code), entities in entity_groups.items():
-                    if function_code in SLOW_FUNCTIONS and not slow_due:
-                        # Serve from the previous read. Missing keys stay absent
-                        # rather than being written as None, so a genuine read
-                        # failure still surfaces as unknown.
-                        for entity in entities:
-                            uid = entity["unique_id"]
-                            if uid in self._slow_cache:
-                                data[uid] = self._slow_cache[uid]
-                        continue
-
-                    modbus_func_map = {
-                        1: client.read_coils,
-                        2: client.read_discrete_inputs,
-                        3: client.read_holding_registers,
-                        4: client.read_input_registers,
-                    }
-                    read_func = modbus_func_map.get(function_code)
-                    if not read_func:
-                        continue
-
-                    min_addr = min(s["address"] for s in entities)
-                    max_addr = max(s["address"] for s in entities)
-
-                    if function_code in (1, 2):
-                        # Bit reads: chunked, sparse addresses allowed
-                        bits_by_addr = {}
-                        addr = min_addr
-                        while addr <= max_addr:
-                            chunk = min(MAX_BITS_PER_READ, max_addr - addr + 1)
-                            result = await self.hass.async_add_executor_job(
-                                lambda a=addr, c=chunk: read_func(address=a, count=c, device_id=device_id)
-                            )
-                            if result.isError():
-                                if function_code not in self._logged_read_errors:
-                                    self._logged_read_errors.add(function_code)
-                                    _LOGGER.warning(
-                                        f"Modbus error reading function {function_code} at {addr}: {result}"
-                                    )
-                            else:
-                                self._logged_read_errors.discard(function_code)
-                                for i in range(chunk):
-                                    bits_by_addr[addr + i] = result.bits[i]
-                            addr += chunk
-                        for entity in entities:
-                            data[entity["unique_id"]] = bits_by_addr.get(entity["address"])
-                        continue
-
-                    # Register reads: chunked, like the bit reads above. Modbus
-                    # FC03/FC04 allow at most 125 registers per read; spanning
-                    # min..max in one request breaks the moment that span exceeds
-                    # 125 (it did in 2026.09 once CN21/CN22 at HR 125/126 pushed
-                    # the holding-register block past the limit, taking the whole
-                    # integration into setup_retry). Chunking removes that ceiling.
-                    registers_by_addr = {}
-                    chunk_failed = False
-                    addr = min_addr
-                    while addr <= max_addr:
-                        chunk = min(MAX_REGISTERS_PER_READ, max_addr - addr + 1)
-                        result = await self.hass.async_add_executor_job(
-                            lambda a=addr, c=chunk: read_func(address=a, count=c, device_id=device_id)
+                if result.isError():
+                    chunk_failed = True
+                    if function_code not in self._logged_read_errors:
+                        self._logged_read_errors.add(function_code)
+                        _LOGGER.warning(
+                            f"Modbus error reading function {function_code} at {addr}: {result}"
                         )
-                        if result.isError():
-                            chunk_failed = True
-                            if function_code not in self._logged_read_errors:
-                                self._logged_read_errors.add(function_code)
-                                _LOGGER.warning(
-                                    f"Modbus error reading function {function_code} at {addr}: {result}"
-                                )
-                        else:
-                            self._logged_read_errors.discard(function_code)
-                            for i in range(chunk):
-                                registers_by_addr[addr + i] = result.registers[i]
-                        addr += chunk
+                else:
+                    self._logged_read_errors.discard(function_code)
+                    for i in range(chunk):
+                        registers_by_addr[addr + i] = result.registers[i]
+                addr += chunk
 
-                    if chunk_failed and function_code in SLOW_FUNCTIONS:
-                        # Do not restart the slow timer on a failed read.
-                        slow_read_ok = False
+            if chunk_failed and function_code in SLOW_FUNCTIONS:
+                # Do not restart the slow timer on a failed read.
+                slow_read_ok = False
 
-                    for entity in entities:
-                        uid = entity["unique_id"]
-                        raw_value = registers_by_addr.get(entity["address"])
-                        value = None
-                        if raw_value is not None:
-                            # Convert unsigned to signed int16 if needed
-                            value = (
-                                raw_value - 65536
-                                if entity.get("data_type") == "int16" and raw_value > 32767
-                                else raw_value
-                            )
-                            # Apply scaling factor (e.g., 0.1 to convert 250 to 25.0°C)
-                            if "scale" in entity:
-                                value *= entity["scale"]
-                            data[uid] = value
-                            if function_code in SLOW_FUNCTIONS:
-                                self._slow_cache[uid] = value
-                        elif function_code in SLOW_FUNCTIONS and uid in self._slow_cache:
-                            # This entity's chunk failed - keep serving its last
-                            # good value rather than flipping it to unknown.
-                            data[uid] = self._slow_cache[uid]
-                        else:
-                            data[uid] = None
+            for entity in entities:
+                uid = entity["unique_id"]
+                raw_value = registers_by_addr.get(entity["address"])
+                value = None
+                if raw_value is not None:
+                    # Convert unsigned to signed int16 if needed
+                    value = (
+                        raw_value - 65536
+                        if entity.get("data_type") == "int16" and raw_value > 32767
+                        else raw_value
+                    )
+                    # Apply scaling factor (e.g., 0.1 to convert 250 to 25.0°C)
+                    if "scale" in entity:
+                        value *= entity["scale"]
+                    data[uid] = value
+                    if function_code in SLOW_FUNCTIONS:
+                        self._slow_cache[uid] = value
+                elif function_code in SLOW_FUNCTIONS and uid in self._slow_cache:
+                    # This entity's chunk failed - keep serving its last
+                    # good value rather than flipping it to unknown.
+                    data[uid] = self._slow_cache[uid]
+                else:
+                    data[uid] = None
 
-                if slow_due and slow_read_ok:
-                    self._slow_last_read = now_m
-                    self._slow_read_due = False
+        if slow_due and slow_read_ok:
+            self._slow_last_read = now_m
+            self._slow_read_due = False
 
-            except UpdateFailed:
-                await self._async_drop_client()
-                raise
-            except Exception as e:
-                # Drop the socket so the next poll reconnects cleanly
-                await self._async_drop_client()
-                raise UpdateFailed(f"Error communicating with device: {e}")
-
-        self._add_calculated_values(data)
         return data
 
     def _add_calculated_values(self, data: dict) -> None:
@@ -703,6 +761,7 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         self._track_flow(data)
         self._track_eev(data)
         self._track_cycle(data, dt_s)
+        self._track_dhw_run(data, dt_s)
         self._add_setpoints(data)
         self._check_safety(data)
 
@@ -734,6 +793,12 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             "cycle": (
                 {**self._cycle, "saved_at": dt_util.utcnow().isoformat()}
                 if self._cycle is not None
+                else None
+            ),
+            "last_dhw_run": dict(self._last_dhw_run),
+            "dhw_run": (
+                {**self._dhw_run, "saved_at": dt_util.utcnow().isoformat()}
+                if self._dhw_run is not None
                 else None
             ),
             "daily": dict(self._daily),
@@ -782,6 +847,7 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             d["defrosts"] = 0
             d["defrost_interval_s"] = 0.0
             d["defrost_interval_n"] = 0
+            d["poll_retries"] = 0
             self._store.async_delay_save(self._storage_payload, 1)
 
         # The DHW element is independent of the compressor (it takes over when
@@ -822,6 +888,7 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         data["runtime_yesterday"] = d["runtime_yesterday"]
         data["heater_runtime_today"] = round(d["heater_s"] / 60.0, 1)
         data["heater_runtime_yesterday"] = d["heater_yesterday"]
+        data["poll_retries_today"] = d.get("poll_retries", 0)
         # Prune on every poll, not only on a start, so the count falls back
         # below the threshold once the window has passed.
         cutoff = time.monotonic() - RAPID_RESTART_WINDOW_S
@@ -1211,6 +1278,138 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
 
         for key, value in self._last_cycle.items():
             data[f"cycle_{key}"] = value
+
+    def _track_dhw_run(self, data: dict, dt_s: float) -> None:
+        """Accumulate one DHW run and freeze its summary when it ends.
+
+        A run starts when the operating state becomes DHW and ends when it is
+        anything other than DHW or Defrost: a defrost in the middle of a DHW
+        run is a pause, not the end. The pause counts in the duration but not
+        in the energy or the peaks, which describe heating the tank.
+
+        An unreadable state changes nothing, like everywhere else: unknown is
+        not "stopped".
+        """
+        state = data.get("operational_state")
+        run = self._dhw_run
+        limit = float(self.option(CONF_DHW_PRESSURE_LIMIT, DEFAULT_DHW_PRESSURE_LIMIT))
+
+        if state == STATE_DHW or (state == STATE_DEFROST and run is not None):
+            if run is None:
+                run = self._dhw_run = {
+                    "seconds": 0.0,
+                    "tank_start": data.get("b4"),
+                    "thermal_kj": 0.0,
+                    "elec_kj": 0.0,
+                    "peak_hp": None,
+                    "peak_discharge": None,
+                    "above_s": 0.0,
+                }
+            run["seconds"] += dt_s
+            if state == STATE_DHW:
+                if run["tank_start"] is None:
+                    run["tank_start"] = data.get("b4")
+                thermal = data.get("thermal_power")
+                elec = data.get("compressor_power")
+                if data.get("compressor"):
+                    if thermal is not None:
+                        run["thermal_kj"] += abs(thermal) * dt_s
+                    if elec is not None:
+                        run["elec_kj"] += elec * dt_s
+                hp = data.get("b7")
+                if hp is not None:
+                    if run["peak_hp"] is None or hp > run["peak_hp"]:
+                        run["peak_hp"] = hp
+                    if hp > limit + READING_TOLERANCE:
+                        run["above_s"] += dt_s
+                discharge = data.get("t3")
+                if discharge is not None and (
+                    run["peak_discharge"] is None or discharge > run["peak_discharge"]
+                ):
+                    run["peak_discharge"] = discharge
+
+        elif state is not None and run is not None:
+            self._dhw_run = None
+            if run["seconds"] >= DHW_RUN_MIN_SECONDS:
+                cop = None
+                if run["elec_kj"] > 0:
+                    ratio = run["thermal_kj"] / run["elec_kj"]
+                    if 0 < ratio <= 15:
+                        cop = round(ratio, 2)
+                self._last_dhw_run = {
+                    "duration": round(run["seconds"] / 60.0, 1),
+                    "tank_start": run["tank_start"],
+                    "tank_end": data.get("b4"),
+                    "energy": round(run["elec_kj"] / 3600.0, 2),
+                    "heat": round(run["thermal_kj"] / 3600.0, 2),
+                    "cop": cop,
+                    "peak_high_pressure": run["peak_hp"],
+                    "peak_discharge": run["peak_discharge"],
+                    "above_pressure_limit": round(run["above_s"] / 60.0, 1),
+                    "end": dt_util.utcnow().isoformat(),
+                }
+            self._store.async_delay_save(self._storage_payload, 1)
+
+        for key, value in self._last_dhw_run.items():
+            if key == "end":
+                value = dt_util.parse_datetime(value) if value else None
+            data[f"dhw_run_{key}"] = value
+
+    async def async_raw_dump(self) -> dict[str, Any]:
+        """Read RAW_DUMP_RANGES unscaled, for the diagnostics download.
+
+        Read-only, under the same lock as the poll. A block that answers with
+        an error is listed with that error and the rest carries on; a broken
+        connection ends the dump with what was read so far.
+        """
+        names = {1: "coils", 2: "discrete_inputs", 3: "holding_registers", 4: "input_registers"}
+        out: dict[str, Any] = {}
+        async with self._modbus_lock:
+            try:
+                client = await self._async_get_client()
+            except Exception as err:  # noqa: BLE001 - report, never raise
+                return {"error": str(err)}
+            funcs = {
+                1: client.read_coils,
+                2: client.read_discrete_inputs,
+                3: client.read_holding_registers,
+                4: client.read_input_registers,
+            }
+            for function_code, first, count in RAW_DUMP_RANGES:
+                bits = function_code in (1, 2)
+                step = MAX_BITS_PER_READ if bits else MAX_REGISTERS_PER_READ
+                read_func = funcs[function_code]
+                values: dict[int, int] = {}
+                errors: list[str] = []
+                addr, end = first, first + count
+                broken = False
+                while addr < end:
+                    n = min(step, end - addr)
+                    try:
+                        result = await self.hass.async_add_executor_job(
+                            lambda a=addr, c=n: read_func(address=a, count=c, device_id=self.device_id)
+                        )
+                    except Exception as err:  # noqa: BLE001 - report, never raise
+                        errors.append(f"{addr}-{addr + n - 1}: {err}")
+                        await self._async_drop_client()
+                        broken = True
+                        break
+                    if result.isError():
+                        errors.append(f"{addr}-{addr + n - 1}: {result}")
+                    else:
+                        raw = result.bits if bits else result.registers
+                        for i in range(n):
+                            values[addr + i] = int(raw[i])
+                    addr += n
+                out[names[function_code]] = {
+                    "first": first,
+                    "count": count,
+                    "values": [{"address": a, "raw": values.get(a)} for a in range(first, end)],
+                    "errors": errors,
+                }
+                if broken:
+                    break
+        return out
 
     def force_slow_read(self) -> None:
         """Make the next poll re-read the slow (holding-register) group.

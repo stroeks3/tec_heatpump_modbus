@@ -13,6 +13,7 @@ from .const import (
     CONF_NAME, CONF_DELAY, CONF_TIMEOUT, CONF_DEVICE_ID,
     CONF_CLIMATE_WRITES, CONF_WATER_HEATER_WRITES, CONF_SAFETY_REPAIRS,
     CONF_DHW_WATER_LIMIT, DEFAULT_DHW_WATER_LIMIT,
+    CONF_DHW_PRESSURE_LIMIT, DEFAULT_DHW_PRESSURE_LIMIT,
     DEFAULT_NAME, DEFAULT_DELAY, DEFAULT_PORT, DEFAULT_TIMEOUT, DEFAULT_DEVICE_ID,
     DOMAIN,
 )
@@ -111,7 +112,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class OptionsFlow(config_entries.OptionsFlow):
-    """Polling interval, timeout, the two setpoint-write switches, the safety notices and ST21."""
+    """Polling interval, timeout, the two setpoint-write switches, the safety notices, ST21 and the DHW pressure limit."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         if user_input is not None:
@@ -125,5 +126,6 @@ class OptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_WATER_HEATER_WRITES, default=current.get(CONF_WATER_HEATER_WRITES, True)): bool,
             vol.Required(CONF_SAFETY_REPAIRS, default=current.get(CONF_SAFETY_REPAIRS, True)): bool,
             vol.Required(CONF_DHW_WATER_LIMIT, default=current.get(CONF_DHW_WATER_LIMIT, DEFAULT_DHW_WATER_LIMIT)): vol.All(vol.Coerce(float), vol.Range(min=40.0, max=70.0)),
+            vol.Required(CONF_DHW_PRESSURE_LIMIT, default=current.get(CONF_DHW_PRESSURE_LIMIT, DEFAULT_DHW_PRESSURE_LIMIT)): vol.All(vol.Coerce(float), vol.Range(min=25.0, max=38.0)),
         })
         return self.async_show_form(step_id="init", data_schema=schema)

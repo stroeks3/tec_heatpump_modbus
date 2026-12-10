@@ -44,7 +44,8 @@
           "climate_writes": "Thermostat may write the heating/cooling setpoint",
           "water_heater_writes": "Water heater may write the DHW setpoint",
           "safety_repairs": "Show a notice when a safety floor is crossed (EV06, CM16, CM13) or the inverter alarm latches",
-          "dhw_water_limit": "ST21 DHW water limit, as set on the panel (screen F20, °C)"
+          "dhw_water_limit": "ST21 DHW water limit, as set on the panel (screen F20, °C)",
+          "dhw_pressure_limit": "High pressure limit counted in the Last DHW Run summary (bar, report only)"
         }
       }
     }
@@ -475,6 +476,39 @@
       },
       "defrost_interval_today": {
         "name": "Mean Defrost Interval Today"
+      },
+      "dhw_run_duration": {
+        "name": "Last DHW Run Duration"
+      },
+      "dhw_run_tank_start": {
+        "name": "Last DHW Run Tank Start"
+      },
+      "dhw_run_tank_end": {
+        "name": "Last DHW Run Tank End"
+      },
+      "dhw_run_energy": {
+        "name": "Last DHW Run Energy"
+      },
+      "dhw_run_heat": {
+        "name": "Last DHW Run Heat"
+      },
+      "dhw_run_cop": {
+        "name": "Last DHW Run COP"
+      },
+      "dhw_run_peak_high_pressure": {
+        "name": "Last DHW Run Peak High Pressure"
+      },
+      "dhw_run_peak_discharge": {
+        "name": "Last DHW Run Peak Discharge"
+      },
+      "dhw_run_above_pressure_limit": {
+        "name": "Last DHW Run Time Above Pressure Limit"
+      },
+      "dhw_run_end": {
+        "name": "Last DHW Run End"
+      },
+      "poll_retries_today": {
+        "name": "Poll Retries Today"
       }
     },
     "binary_sensor": {
