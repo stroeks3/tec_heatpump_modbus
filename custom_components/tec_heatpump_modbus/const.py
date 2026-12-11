@@ -26,6 +26,11 @@ CONF_SAFETY_REPAIRS = "safety_repairs"
 # Default is the factory value from the QRS07/QRS11 manual.
 CONF_DHW_WATER_LIMIT = "dhw_water_limit"
 DEFAULT_DHW_WATER_LIMIT = 55.0
+# Option: the high pressure counted against in the Last DHW Run summary (bar).
+# Only reported, never acted on. 33 bar is the "danger" line this unit's own
+# safety notes use; other models and refrigerants will want another value.
+CONF_DHW_PRESSURE_LIMIT = "dhw_pressure_limit"
+DEFAULT_DHW_PRESSURE_LIMIT = 33.0
 
 # Default values
 DEFAULT_NAME = "TEC Heat Pump"
@@ -373,6 +378,24 @@ SENSORS = [
     # Minutes of the cycle the main EEV sat still with low superheat (see the
     # EEV Stuck With Low Superheat binary sensor).
     { "unique_id": "cycle_eev_stuck_minutes", "translation_key": "cycle_eev_stuck_minutes", "name": "Last Cycle EEV Stuck Time", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    # One DHW run, from operating state DHW until it is anything other than
+    # DHW or Defrost (a defrost mid-run is a pause). A compressor cycle often
+    # mixes heating and DHW, so the tank gets its own summary: how fast it
+    # heated, what it cost, and how high pressure and discharge got at the
+    # end, which is where a hot tank pushes them (35.6 bar on 2026-12-10).
+    { "unique_id": "dhw_run_duration", "translation_key": "dhw_run_duration", "name": "Last DHW Run Duration", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_tank_start", "translation_key": "dhw_run_tank_start", "name": "Last DHW Run Tank Start", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_tank_end", "translation_key": "dhw_run_tank_end", "name": "Last DHW Run Tank End", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_energy", "translation_key": "dhw_run_energy", "name": "Last DHW Run Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": None, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_heat", "translation_key": "dhw_run_heat", "name": "Last DHW Run Heat", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": None, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_cop", "translation_key": "dhw_run_cop", "name": "Last DHW Run COP", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_peak_high_pressure", "translation_key": "dhw_run_peak_high_pressure", "name": "Last DHW Run Peak High Pressure", "unit": "bar", "device_class": SensorDeviceClass.PRESSURE, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_peak_discharge", "translation_key": "dhw_run_peak_discharge", "name": "Last DHW Run Peak Discharge", "unit": "°C", "device_class": SensorDeviceClass.TEMPERATURE, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_above_pressure_limit", "translation_key": "dhw_run_above_pressure_limit", "name": "Last DHW Run Time Above Pressure Limit", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "dhw_run_end", "translation_key": "dhw_run_end", "name": "Last DHW Run End", "unit": None, "device_class": SensorDeviceClass.TIMESTAMP, "state_class": None, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    # Polls that failed once and succeeded after a reconnect (see
+    # POLL_RETRY_DELAY_S). Not a fault by itself; a rising count is.
+    { "unique_id": "poll_retries_today", "translation_key": "poll_retries_today", "name": "Poll Retries Today", "unit": None, "device_class": None, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     # Cumulative energy counters (persist across restarts). Thermal counts
     # |heat| delivered to the water (heating and cooling both add).
     { "unique_id": "thermal_energy", "translation_key": "thermal_energy", "name": "Thermal Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },

@@ -53,9 +53,12 @@ def test_payload_carries_the_running_cycle_stamped() -> None:
     c._last_defrost_start = None
     c._last_defrost_interval = None
     c._cycle = dict(CYCLE)
+    c._last_dhw_run = {}
+    c._dhw_run = {"seconds": 60.0}
     with patch(UTC, return_value=NOW):
         payload = TECHeatPumpCoordinator._storage_payload(c)
     assert payload["cycle"] == {**CYCLE, "saved_at": NOW.isoformat()}
     assert "saved_at" not in c._cycle
+    assert payload["dhw_run"] == {"seconds": 60.0, "saved_at": NOW.isoformat()}
     c._cycle = None
     assert TECHeatPumpCoordinator._storage_payload(c)["cycle"] is None

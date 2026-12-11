@@ -2,8 +2,10 @@
 
 Provides the standard Home Assistant "Download diagnostics" payload for a
 config entry: connection status, coordinator health and a full dump of all
-known registers with their current (scaled) values. Host details are
-redacted so the file is safe to attach to GitHub issues.
+known registers with their current (scaled) values, plus a raw read of a
+wider address range so a different TEC model can show what it has around
+the known registers. Host details are redacted so the file is safe to
+attach to GitHub issues.
 """
 from __future__ import annotations
 
@@ -52,6 +54,7 @@ async def async_get_config_entry_diagnostics(
             ),
             "modbus_connected": coordinator.client_connected,
             "device_id": coordinator.device_id,
+            "poll_retries_since_start": coordinator._poll_retries_total,
         },
         "registers": {
             "numbers": describe(NUMBERS),
@@ -59,4 +62,6 @@ async def async_get_config_entry_diagnostics(
             "binary_sensors": describe(BINARY_SENSORS),
             "switches": describe(SWITCHES),
         },
+        # Read now, unscaled, read-only. For other models: see discussion #39.
+        "raw_dump": await coordinator.async_raw_dump(),
     }

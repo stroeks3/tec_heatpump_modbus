@@ -43,11 +43,13 @@ The **setup dialog** is available in English and Dutch.
 - **Persistent TCP connection** — one connection is opened and reused for all polling and writes, instead of reconnecting every update cycle. This is significantly gentler on RTU-to-TCP gateways, most of which allow only a few simultaneous client connections (the HF2211S used here allows 3). Automatic reconnect on connection loss.
 - Reads and writes are serialized, so a parameter write never collides with a polling cycle
 - Read errors are logged once per function code when they start, not on every poll, so an outage does not flood the log
+- **One retry before unavailable** (since 2026.12.03): when a poll fails on a dropped connection or a socket timeout, the integration reconnects and reads once more after a second, before every entity goes unavailable. Gateways that reset the connection now and then (weekly, on the unit tested) no longer leave a gap in the history. A second failure fails the poll as before, so unavailable still means the connection is really gone. **Poll Retries Today** shows how often it was needed
 
 ### Diagnostics
 
 - Standard Home Assistant **Download diagnostics** support (device page → Download diagnostics)
 - Includes connection status, coordinator health and a full register dump with current values
+- Since 2026.12.03 also a **raw read** of a wider range (holding registers 0–249, input registers 0–99, coils 1–130, discrete inputs 1–99), unscaled and read-only, taken at the moment you download. If you run a different TEC model, attaching this file to the [supported models discussion](https://github.com/stroeks3/tec_heatpump_modbus/discussions/39) shows what your unit has around the known registers
 - Host/IP details are automatically redacted — safe to attach to GitHub issues
 
 ## Prerequisites
@@ -186,7 +188,7 @@ You can add multiple TEC heat pumps by configuring each with a unique name:
 
 ## Available Entities
 
-### Sensors (78)
+### Sensors (89)
 
 #### From the unit's registers (28)
 
@@ -339,6 +341,24 @@ Trend **Mean Suction Superheat** across cycles and you get a far better alarm th
 Two design notes. Superheat is averaged over running samples only, the same gate the sensor itself applies. And runs shorter than five minutes are skipped: against the ST21 ceiling the firmware produces one- and two-minute retries that are all tail, and summarising those would report a far worse machine than the one that actually ran.
 
 The summary is persisted, so a restart or an update does not cost you a cycle. Since 2026.12.01 the cycle that is still running is saved too: when Home Assistant is back within 15 minutes, as after a restart or an update, the run simply continues and its summary covers the whole of it. After a longer outage the half that was saved is dropped, because the compressor may have stopped and started again in between, and the next start opens a fresh cycle.
+
+#### Last DHW Run (10)
+
+A compressor cycle often mixes heating and hot water (one here ran 30 hours with three DHW runs in it), so since 2026.12.03 each DHW run gets its own summary. A run starts when the operating state becomes DHW and ends when it is anything other than DHW or Defrost: a defrost in the middle is a pause, counted in the duration but not in the energy or the peaks. Runs shorter than three minutes are skipped. Like the cycle, a run in progress survives a restart.
+
+| Sensor | |
+|---|---|
+| **Last DHW Run Duration** | minutes, defrost pauses included |
+| **Last DHW Run Tank Start / Tank End** | tank temperature when it started and ended |
+| **Last DHW Run Energy** | kWh of compressor electricity |
+| **Last DHW Run Heat** | kWh delivered to the water |
+| **Last DHW Run COP** | heat over energy, that run |
+| **Last DHW Run Peak High Pressure** | |
+| **Last DHW Run Peak Discharge** | |
+| **Last DHW Run Time Above Pressure Limit** | minutes above the *DHW pressure limit* option (default 33 bar) |
+| **Last DHW Run End** | when it ended |
+
+The end of a DHW run is where a hot tank pushes high pressure and discharge temperature up: to heat a tank at 49 °C the water leaving the unit is around 55 °C, which with R32 means a condensing pressure of 35–36 bar. The pressure limit only counts; the integration never acts on it.
 
 **Compression Ratio** is discharge pressure over suction pressure. It is what actually sets the discharge temperature, so it explains the peaks the other sensors only show you after the fact.
 
