@@ -398,6 +398,66 @@ Adjustable directly from the Home Assistant UI or via `number.set_value`. Limits
 
 The 23 added in `2026.09.03` (`cm11`-`cm13`, `cn01`-`cn22`, `df02`-`df16`, `sf06`-`sf09`, `st26`, `ar04`) were confirmed address-by-address against the RS07-11V/LF supplier installation manual. Bounds come from the manual's factory table where it gives one; `sf06`/`sf08`/`sf09` only appear there in prose, so those three use a conservative estimate around the current tuned value instead.
 
+#### Register code to entity name
+
+The panel and the TEC manual use codes such as ST02 or EV06. Home Assistant shows the entity name instead. The entity ID is the device name plus the name in snake case, for example `number.tec_heat_pump_heating_setpoint` for ST02. The register IDs in the `write_register` service are the codes in lower case.
+
+| Panel code | Entity name | Unit |
+|---|---|---|
+| `AR04` | Pump Flow Alarm Delay | s |
+| `CM11` | Cooling Rated Freq | Hz |
+| `CM12` | Cooling Max Freq | Hz |
+| `CM13` | Cooling Min Freq | Hz |
+| `CM14` | Heating Rated Freq | Hz |
+| `CM15` | Heating Max Freq | Hz |
+| `CM16` | Heating Min Freq | Hz |
+| `CM17` | DHW Max Freq | Hz |
+| `CM18` | DHW Min Freq | Hz |
+| `CN01` | Fan Max Speed | V |
+| `CN02` | Fan Min Speed | V |
+| `CN03` | Fan Max Speed Limit | V |
+| `CN21` | Fan Max RPM | rpm |
+| `CN22` | Fan Min RPM | rpm |
+| `DF02` | Defrost Start Evap Temp | °C |
+| `DF03` | Defrost Ext Setpoint | °C |
+| `DF04` | Defrost Temp Diff | °C |
+| `DF05` | Defrost Start Delay | s |
+| `DF06` | Defrost Min Interval | min |
+| `DF09` | Defrost End Temp | °C |
+| `DF10` | Defrost Max Duration | s |
+| `DF13` | Defrost Fan Start Temp | °C |
+| `DF15` | Defrost Heater Ext Setpoint | °C |
+| `DF16` | Defrost Forced Interval | min |
+| `EV03` | Pump Target dT (Cooling) | °C |
+| `EV04` | Pump Target dT (Heating) | °C |
+| `EV05` | Pump Max Speed | % |
+| `EV06` | Pump Min Speed | % |
+| `EV07` | Pump Min Flow Alarm | m³/h |
+| `SF06` | Anti-Freeze Ext Start Setpoint | °C |
+| `SF08` | Anti-Freeze Temp Setpoint | °C |
+| `SF09` | Anti-Freeze Temp Diff | °C |
+| `ST01` | Cooling Setpoint | °C |
+| `ST02` | Heating Setpoint | °C |
+| `ST03` | Cooling dT | °C |
+| `ST04` | Heating dT | °C |
+| `ST06` | Heating Curve Slope | - |
+| `ST07` | Aux Heat Start Ambient | °C |
+| `ST08` | Cooling Curve Slope | - |
+| `ST09` | DHW Setpoint | °C |
+| `ST10` | DHW Hysteresis | °C |
+| `ST11` | Cooling Setpoint Min | °C |
+| `ST12` | Cooling Setpoint Max | °C |
+| `ST13` | Heating Setpoint Min | °C |
+| `ST14` | Heating Setpoint Max | °C |
+| `ST15` | DHW Setpoint Min | °C |
+| `ST16` | DHW Setpoint Max | °C |
+| `ST17` | SG Heating Offset | °C |
+| `ST18` | SG DHW Offset | °C |
+| `ST26` | DHW Anti-Legionella Interval | h |
+| `ST33` | DHW Circ Pump Off Time | min |
+| `ST34` | DHW Circ Pump Run Time | min |
+| `Room setting` | Room Setpoint | °C |
+
 ### Alarm Binary Sensors (13)
 
 Real `binary_sensor` entities with `device_class: problem` — they show up red in the UI and work directly with notification automations and blueprints:
