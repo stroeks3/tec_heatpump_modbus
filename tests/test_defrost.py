@@ -118,7 +118,10 @@ def test_the_daily_rollover_moves_the_count_to_yesterday() -> None:
 
 
 def test_every_defrost_sensor_has_a_producer() -> None:
-    keys = {s["unique_id"] for s in SENSORS if "defrost" in s["unique_id"]}
+    # The defrost energy sensors come from the energy split, not from the
+    # defrost tracker (see test_energy_split.py).
+    keys = {s["unique_id"] for s in SENSORS
+            if "defrost" in s["unique_id"] and "energy" not in s["unique_id"]}
     assert keys == {
         "defrosts_today", "defrosts_yesterday", "last_defrost",
         "last_defrost_duration", "last_defrost_ambient",

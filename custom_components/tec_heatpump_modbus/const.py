@@ -299,9 +299,13 @@ SENSORS = [
     # --- Energy split: space heating against hot water ----------------------
     # The counters above put every kilowatt-hour on one heap. These split them
     # by what the compressor was doing: operating state 9 is DHW, everything
-    # else (heating, cooling, defrost, starting) is the house. Cooling lands in
-    # the space bucket on purpose; the alternative was a third pair of counters
-    # that would read zero for nine months of the year.
+    # else (heating, starting, antifreeze) is the house. Until 2026.12.03
+    # cooling and defrost landed in the space bucket too. Since 2026.12.04 they
+    # have their own pairs below, because defrost is the one that distorted the
+    # space COP: the unit pulls heat OUT of the water to melt the evaporator,
+    # and |thermal| counted that as delivered heat while the compressor drew
+    # full power. Cooling pairs read zero for most of the year; that is the
+    # price of an honest space-heating COP.
     #
     # The lifetime counters are TOTAL_INCREASING, so the Energy dashboard can
     # do its own per-day and per-month sums from them. The two COP figures are
@@ -314,6 +318,17 @@ SENSORS = [
     { "unique_id": "dhw_compressor_energy", "translation_key": "dhw_compressor_energy", "name": "DHW Compressor Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
     { "unique_id": "cop_space_daily", "translation_key": "cop_space_daily", "name": "COP Space Heating (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
     { "unique_id": "cop_dhw_daily", "translation_key": "cop_dhw_daily", "name": "COP DHW (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
+
+    # --- Energy split: cooling and defrost (2026.12.04) -------------------------
+    # Thermal here is |heat| moved through the water: delivered cold for
+    # cooling, heat TAKEN from the water for defrost. Defrost has no COP of its
+    # own (it is a cost, not a product); Defrost Energy (Today) is that cost.
+    { "unique_id": "cooling_thermal_energy", "translation_key": "cooling_thermal_energy", "name": "Cooling Thermal Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "cooling_compressor_energy", "translation_key": "cooling_compressor_energy", "name": "Cooling Compressor Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "defrost_thermal_energy", "translation_key": "defrost_thermal_energy", "name": "Defrost Thermal Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "defrost_compressor_energy", "translation_key": "defrost_compressor_energy", "name": "Defrost Compressor Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "cop_cooling_daily", "translation_key": "cop_cooling_daily", "name": "COP Cooling (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
+    { "unique_id": "defrost_energy_today", "translation_key": "defrost_energy_today", "name": "Defrost Energy (Today)", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
 
     # --- Defrost --------------------------------------------------------------
     # Operating state 4 has been read since the first release and never
