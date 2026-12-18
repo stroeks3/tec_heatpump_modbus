@@ -147,3 +147,64 @@ def test_compression_ratio(hp, lp, expected) -> None:
     """Zero or missing suction pressure must not raise."""
     ratio = round(hp / lp, 2) if hp is not None and lp else None
     assert ratio == expected
+
+
+# --- modulation ---------------------------------------------------------------
+
+def _modulating(freq, state=1, cm16=30.0, cm18=30.0, cm13=30.0):
+    s = _sample(freq)
+    s.update({"operational_state": state, "cm16": cm16, "cm18": cm18, "cm13": cm13})
+    return s
+
+
+def test_mean_and_peak_frequency_are_time_weighted() -> None:
+    c = _coordinator()
+    samples = [_modulating(40) for _ in range(10)] + [_modulating(60) for _ in range(10)]
+    data = _run(c, samples + [_sample(0)])
+    assert data["cycle_mean_frequency"] == 50.0
+    assert data["cycle_peak_frequency"] == 60
+
+
+def test_time_at_min_frequency_uses_the_floor_of_the_mode() -> None:
+    c = _coordinator()
+    # Heating: 30 Hz floor (CM16). 5 of 20 polls sit within 1 Hz of it.
+    samples = [_modulating(31) for _ in range(5)] + [_modulating(45) for _ in range(15)]
+    data = _run(c, samples + [_sample(0)])
+    assert data["cycle_time_at_min_frequency"] == 25.0
+
+
+def test_dhw_uses_cm18_not_cm16() -> None:
+    c = _coordinator()
+    # CM16 is 30 but DHW floor CM18 is 45: 45 Hz is at minimum in DHW.
+    samples = [_modulating(45, state=9, cm16=30.0, cm18=45.0) for _ in range(20)]
+    data = _run(c, samples + [_sample(0)])
+    assert data["cycle_time_at_min_frequency"] == 100.0
+
+
+def test_defrost_seconds_stay_out_of_the_modulation() -> None:
+    c = _coordinator()
+    samples = [_modulating(40) for _ in range(10)]
+    samples += [_modulating(80, state=4) for _ in range(10)]
+    samples += [_modulating(40) for _ in range(10)]
+    data = _run(c, samples + [_sample(0)])
+    assert data["cycle_mean_frequency"] == 40.0
+    assert data["cycle_peak_frequency"] == 40
+    assert data["cycle_duration"] == 15.0  # the defrost still counts as run time
+
+
+def test_an_unreadable_floor_is_left_out_not_counted_as_above_it() -> None:
+    c = _coordinator()
+    samples = [_modulating(30) for _ in range(10)]
+    for s in samples[:5]:
+        s["cm16"] = None
+    samples += [_modulating(50) for _ in range(10)]
+    data = _run(c, samples + [_sample(0)])
+    # 5 readable polls at the floor out of 15 readable polls
+    assert round(data["cycle_time_at_min_frequency"], 1) == round(100 * 5 / 15, 1)
+
+
+def test_a_cycle_without_floor_settings_reports_unknown_not_zero() -> None:
+    c = _coordinator()
+    data = _run(c, [_sample(50) for _ in range(20)] + [_sample(0)])
+    assert data["cycle_time_at_min_frequency"] is None
+    assert data["cycle_mean_frequency"] == 50.0

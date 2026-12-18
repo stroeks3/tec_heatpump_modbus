@@ -35,6 +35,7 @@ from .const import (
     HOT_TANK_THRESHOLD,
     RAPID_RESTART_COUNT,
     RAPID_RESTART_WINDOW_S,
+    STATE_COOLING,
     STATE_DEFROST,
     STATE_DHW,
     CONF_SAFETY_REPAIRS,
@@ -245,6 +246,17 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             "day_start_space_elec_kj": 0.0,
             "day_start_dhw_thermal_kj": 0.0,
             "day_start_dhw_elec_kj": 0.0,
+            # Cooling (state 2) and defrost (state 4) used to land in the space
+            # bucket. They have their own pairs since 2026.12.04; storage files
+            # from before that lack the keys, so they start at zero.
+            "cooling_thermal_kj": 0.0,
+            "cooling_elec_kj": 0.0,
+            "defrost_thermal_kj": 0.0,
+            "defrost_elec_kj": 0.0,
+            "day_start_cooling_thermal_kj": 0.0,
+            "day_start_cooling_elec_kj": 0.0,
+            "day_start_defrost_thermal_kj": 0.0,
+            "day_start_defrost_elec_kj": 0.0,
         }
         # Which bucket the last poll with a readable operating state fell in,
         # so a poll where only that register failed does not drop its energy.
@@ -703,7 +715,8 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             # baseline for today's COP
             e["day"] = today
             for key in ("thermal_kj", "elec_kj", "space_thermal_kj", "space_elec_kj",
-                        "dhw_thermal_kj", "dhw_elec_kj"):
+                        "dhw_thermal_kj", "dhw_elec_kj", "cooling_thermal_kj",
+                        "cooling_elec_kj", "defrost_thermal_kj", "defrost_elec_kj"):
                 e[f"day_start_{key}"] = e[key]
 
         dt_s = 0.0
@@ -711,11 +724,16 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             # Cap the gap so restarts/hiccups don't fabricate energy
             dt_s = min(now - self._last_poll_t, 30.0)
         self._last_poll_t = now
-        # DHW or the house. A failed state read keeps the previous bucket: the
-        # compressor does not switch circuits because one register timed out.
+        # Which of four buckets the compressor is working for. A failed state
+        # read keeps the previous bucket: the compressor does not switch
+        # circuits because one register timed out.
         state = data.get("operational_state")
         if state is not None:
-            self._bucket = "dhw" if state == STATE_DHW else "space"
+            self._bucket = {
+                STATE_DHW: "dhw",
+                STATE_COOLING: "cooling",
+                STATE_DEFROST: "defrost",
+            }.get(state, "space")
         bucket = self._bucket
         # Same state-based criterion as the 1h window (see above)
         if dt_s > 0 and thermal is not None and elec is not None and freq:
@@ -730,12 +748,20 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
         data["space_compressor_energy"] = round(e["space_elec_kj"] / 3600.0, 2)
         data["dhw_thermal_energy"] = round(e["dhw_thermal_kj"] / 3600.0, 2)
         data["dhw_compressor_energy"] = round(e["dhw_elec_kj"] / 3600.0, 2)
+        data["cooling_thermal_energy"] = round(e["cooling_thermal_kj"] / 3600.0, 2)
+        data["cooling_compressor_energy"] = round(e["cooling_elec_kj"] / 3600.0, 2)
+        data["defrost_thermal_energy"] = round(e["defrost_thermal_kj"] / 3600.0, 2)
+        data["defrost_compressor_energy"] = round(e["defrost_elec_kj"] / 3600.0, 2)
+        data["defrost_energy_today"] = round(
+            (e["defrost_elec_kj"] - e["day_start_defrost_elec_kj"]) / 3600.0, 2
+        )
 
         # 0.1 kWh = 360 kJ minimum consumed energy today before a daily COP
         # is shown; same guard for the split figures.
         data["cop_daily"] = self._daily_cop(e, "")
         data["cop_space_daily"] = self._daily_cop(e, "space_")
         data["cop_dhw_daily"] = self._daily_cop(e, "dhw_")
+        data["cop_cooling_daily"] = self._daily_cop(e, "cooling_")
 
         # Lifetime COP, same guards as the daily one. 1 kWh = 3600 kJ before it
         # is shown, so a fresh install does not publish a ratio of two noisy
@@ -1187,6 +1213,11 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
                     "evi_openings": 0,
                     "evi_open": None,
                     "eev_stuck_s": 0.0,
+                    "freq_sum": 0.0,
+                    "freq_s": 0.0,
+                    "freq_peak": None,
+                    "min_freq_s": 0.0,
+                    "min_freq_known_s": 0.0,
                 }
             c = self._cycle
             c["seconds"] += dt_s
@@ -1195,6 +1226,34 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             c.setdefault("evi_openings", 0)
             c.setdefault("evi_open", None)
             c.setdefault("eev_stuck_s", 0.0)
+            c.setdefault("freq_sum", 0.0)
+            c.setdefault("freq_s", 0.0)
+            c.setdefault("freq_peak", None)
+            c.setdefault("min_freq_s", 0.0)
+            c.setdefault("min_freq_known_s", 0.0)
+
+            # Modulation. A defrost is not modulation (the unit forces the
+            # compressor), so those seconds stay out. The floor the unit is
+            # sitting on depends on what it is doing: CM18 for hot water, CM13
+            # for cooling, CM16 for heating. Within 1 Hz of it counts as "at
+            # minimum"; if that setting did not read, the poll is left out of
+            # that percentage rather than counted as not-at-minimum.
+            state = data.get("operational_state")
+            if state != STATE_DEFROST and dt_s > 0:
+                c["freq_sum"] += freq * dt_s
+                c["freq_s"] += dt_s
+                if c["freq_peak"] is None or freq > c["freq_peak"]:
+                    c["freq_peak"] = freq
+                floor_key = (
+                    "cm18" if state == STATE_DHW
+                    else "cm13" if state == STATE_COOLING
+                    else "cm16"
+                )
+                floor = data.get(floor_key)
+                if floor is not None:
+                    c["min_freq_known_s"] += dt_s
+                    if freq <= floor + 1.0:
+                        c["min_freq_s"] += dt_s
 
             evi = data.get("unit_counter_ir27")
             if evi is not None:
@@ -1273,6 +1332,15 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
                     "peak_evi": c.get("peak_evi"),
                     "evi_openings": c.get("evi_openings", 0),
                     "eev_stuck_minutes": round(c.get("eev_stuck_s", 0.0) / 60.0, 1),
+                    "mean_frequency": (
+                        round(c["freq_sum"] / c["freq_s"], 1) if c.get("freq_s") else None
+                    ),
+                    "peak_frequency": c.get("freq_peak"),
+                    "time_at_min_frequency": (
+                        round(100.0 * c["min_freq_s"] / c["min_freq_known_s"], 1)
+                        if c.get("min_freq_known_s")
+                        else None
+                    ),
                 }
                 self._store.async_delay_save(self._storage_payload, 1)
 

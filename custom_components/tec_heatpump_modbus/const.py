@@ -299,9 +299,13 @@ SENSORS = [
     # --- Energy split: space heating against hot water ----------------------
     # The counters above put every kilowatt-hour on one heap. These split them
     # by what the compressor was doing: operating state 9 is DHW, everything
-    # else (heating, cooling, defrost, starting) is the house. Cooling lands in
-    # the space bucket on purpose; the alternative was a third pair of counters
-    # that would read zero for nine months of the year.
+    # else (heating, starting, antifreeze) is the house. Until 2026.12.03
+    # cooling and defrost landed in the space bucket too. Since 2026.12.04 they
+    # have their own pairs below, because defrost is the one that distorted the
+    # space COP: the unit pulls heat OUT of the water to melt the evaporator,
+    # and |thermal| counted that as delivered heat while the compressor drew
+    # full power. Cooling pairs read zero for most of the year; that is the
+    # price of an honest space-heating COP.
     #
     # The lifetime counters are TOTAL_INCREASING, so the Energy dashboard can
     # do its own per-day and per-month sums from them. The two COP figures are
@@ -314,6 +318,17 @@ SENSORS = [
     { "unique_id": "dhw_compressor_energy", "translation_key": "dhw_compressor_energy", "name": "DHW Compressor Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
     { "unique_id": "cop_space_daily", "translation_key": "cop_space_daily", "name": "COP Space Heating (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
     { "unique_id": "cop_dhw_daily", "translation_key": "cop_dhw_daily", "name": "COP DHW (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
+
+    # --- Energy split: cooling and defrost (2026.12.04) -------------------------
+    # Thermal here is |heat| moved through the water: delivered cold for
+    # cooling, heat TAKEN from the water for defrost. Defrost has no COP of its
+    # own (it is a cost, not a product); Defrost Energy (Today) is that cost.
+    { "unique_id": "cooling_thermal_energy", "translation_key": "cooling_thermal_energy", "name": "Cooling Thermal Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "cooling_compressor_energy", "translation_key": "cooling_compressor_energy", "name": "Cooling Compressor Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "defrost_thermal_energy", "translation_key": "defrost_thermal_energy", "name": "Defrost Thermal Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "defrost_compressor_energy", "translation_key": "defrost_compressor_energy", "name": "Defrost Compressor Energy", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
+    { "unique_id": "cop_cooling_daily", "translation_key": "cop_cooling_daily", "name": "COP Cooling (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
+    { "unique_id": "defrost_energy_today", "translation_key": "defrost_energy_today", "name": "Defrost Energy (Today)", "unit": "kWh", "device_class": SensorDeviceClass.ENERGY, "state_class": SensorStateClass.TOTAL_INCREASING, "calculated": True },
 
     # --- Defrost --------------------------------------------------------------
     # Operating state 4 has been read since the first release and never
@@ -378,6 +393,14 @@ SENSORS = [
     # Minutes of the cycle the main EEV sat still with low superheat (see the
     # EEV Stuck With Low Superheat binary sensor).
     { "unique_id": "cycle_eev_stuck_minutes", "translation_key": "cycle_eev_stuck_minutes", "name": "Last Cycle EEV Stuck Time", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    # Modulation of the last cycle, without defrost seconds. Mean and peak
+    # frequency say how hard the compressor worked; time at minimum says how
+    # much of the run it sat on the floor set by CM16 (heating), CM18 (DHW) or
+    # CM13 (cooling), the number that separates a unit that modulates smoothly
+    # from one that runs flat out or idles at the bottom.
+    { "unique_id": "cycle_mean_frequency", "translation_key": "cycle_mean_frequency", "name": "Last Cycle Mean Frequency", "unit": "Hz", "device_class": SensorDeviceClass.FREQUENCY, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "cycle_peak_frequency", "translation_key": "cycle_peak_frequency", "name": "Last Cycle Peak Frequency", "unit": "Hz", "device_class": SensorDeviceClass.FREQUENCY, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "cycle_time_at_min_frequency", "translation_key": "cycle_time_at_min_frequency", "name": "Last Cycle Time At Min Frequency", "unit": "%", "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     # One DHW run, from operating state DHW until it is anything other than
     # DHW or Defrost (a defrost mid-run is a pause). A compressor cycle often
     # mixes heating and DHW, so the tank gets its own summary: how fast it

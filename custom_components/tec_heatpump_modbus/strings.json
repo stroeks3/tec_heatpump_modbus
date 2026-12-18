@@ -432,6 +432,24 @@
       "cop_dhw_daily": {
         "name": "COP DHW (Today)"
       },
+      "cooling_thermal_energy": {
+        "name": "Cooling Thermal Energy"
+      },
+      "cooling_compressor_energy": {
+        "name": "Cooling Compressor Energy"
+      },
+      "defrost_thermal_energy": {
+        "name": "Defrost Thermal Energy"
+      },
+      "defrost_compressor_energy": {
+        "name": "Defrost Compressor Energy"
+      },
+      "cop_cooling_daily": {
+        "name": "COP Cooling (Today)"
+      },
+      "defrost_energy_today": {
+        "name": "Defrost Energy (Today)"
+      },
       "defrosts_today": {
         "name": "Defrosts Today"
       },
@@ -470,6 +488,15 @@
       },
       "cycle_eev_stuck_minutes": {
         "name": "Last Cycle EEV Stuck Time"
+      },
+      "cycle_mean_frequency": {
+        "name": "Last Cycle Mean Frequency"
+      },
+      "cycle_peak_frequency": {
+        "name": "Last Cycle Peak Frequency"
+      },
+      "cycle_time_at_min_frequency": {
+        "name": "Last Cycle Time At Min Frequency"
       },
       "last_defrost_interval": {
         "name": "Last Defrost Interval"

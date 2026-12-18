@@ -5,7 +5,12 @@ from collections import deque
 from unittest.mock import MagicMock, patch
 
 from custom_components.tec_heatpump_modbus import TECHeatPumpCoordinator
-from custom_components.tec_heatpump_modbus.const import SENSORS, STATE_DHW
+from custom_components.tec_heatpump_modbus.const import (
+    SENSORS,
+    STATE_COOLING,
+    STATE_DEFROST,
+    STATE_DHW,
+)
 
 HEATING = 1
 
@@ -20,6 +25,10 @@ def _coordinator():
         "dhw_thermal_kj": 0.0, "dhw_elec_kj": 0.0,
         "day_start_space_thermal_kj": 0.0, "day_start_space_elec_kj": 0.0,
         "day_start_dhw_thermal_kj": 0.0, "day_start_dhw_elec_kj": 0.0,
+        "cooling_thermal_kj": 0.0, "cooling_elec_kj": 0.0,
+        "defrost_thermal_kj": 0.0, "defrost_elec_kj": 0.0,
+        "day_start_cooling_thermal_kj": 0.0, "day_start_cooling_elec_kj": 0.0,
+        "day_start_defrost_thermal_kj": 0.0, "day_start_defrost_elec_kj": 0.0,
     }
     c._bucket = "space"
     c._cop_samples = deque()
@@ -69,12 +78,14 @@ def test_everything_else_is_space_heating() -> None:
 def test_the_split_adds_up_to_the_total() -> None:
     c = _coordinator()
     t = 0.0
-    for state in (HEATING, HEATING, STATE_DHW, STATE_DHW, HEATING):
+    for state in (HEATING, HEATING, STATE_DHW, STATE_DHW, STATE_DEFROST,
+                  STATE_DEFROST, STATE_COOLING, STATE_COOLING, HEATING):
         _poll(c, t, state)
         t += 30.0
     e = c._energy
-    assert abs(e["space_elec_kj"] + e["dhw_elec_kj"] - e["elec_kj"]) < 1e-9
-    assert abs(e["space_thermal_kj"] + e["dhw_thermal_kj"] - e["thermal_kj"]) < 1e-9
+    buckets = ("space", "dhw", "cooling", "defrost")
+    assert abs(sum(e[f"{b}_elec_kj"] for b in buckets) - e["elec_kj"]) < 1e-9
+    assert abs(sum(e[f"{b}_thermal_kj"] for b in buckets) - e["thermal_kj"]) < 1e-9
 
 
 def test_a_failed_state_read_keeps_the_previous_bucket() -> None:
@@ -116,9 +127,68 @@ def test_every_split_sensor_has_a_producer() -> None:
             "space_thermal_energy", "space_compressor_energy",
             "dhw_thermal_energy", "dhw_compressor_energy",
             "cop_space_daily", "cop_dhw_daily",
+            "cooling_thermal_energy", "cooling_compressor_energy",
+            "defrost_thermal_energy", "defrost_compressor_energy",
+            "cop_cooling_daily", "defrost_energy_today",
         }
     }
-    assert len(keys) == 6
+    assert len(keys) == 12
     data = _poll(_coordinator(), 0.0, HEATING)
     for key in keys:
         assert key in data, f"{key} is defined but never produced"
+
+
+def test_defrost_no_longer_lands_in_space_heating() -> None:
+    """Defrost pulls heat out of the water; counted as space heating it
+    inflated the space COP."""
+    c = _coordinator()
+    _poll(c, 0.0, STATE_DEFROST)
+    data = _poll(c, 30.0, STATE_DEFROST)
+    assert data["defrost_thermal_energy"] == 0.05
+    assert data["defrost_compressor_energy"] == 0.02
+    assert data["space_thermal_energy"] == 0.0
+    assert data["space_compressor_energy"] == 0.0
+
+
+def test_cooling_has_its_own_bucket_and_cop() -> None:
+    c = _coordinator()
+    t = 0.0
+    for _ in range(8):  # 2 kW for 210 s = 420 kJ, over the 360 kJ guard
+        _poll(c, t, STATE_COOLING)
+        t += 30.0
+    data = _poll(c, t, STATE_COOLING)
+    assert data["cooling_compressor_energy"] > 0
+    assert data["space_compressor_energy"] == 0.0
+    assert data["cop_cooling_daily"] == 3.0
+    assert data["cop_space_daily"] is None
+
+
+def test_defrost_energy_today_counts_from_midnight() -> None:
+    c = _coordinator()
+    c._energy["defrost_elec_kj"] = 7200.0          # 2 kWh before midnight
+    c._energy["day"] = "2026-11-01"
+    c._energy["day_start_defrost_elec_kj"] = 7200.0
+    _poll(c, 0.0, STATE_DEFROST)
+    data = _poll(c, 30.0, STATE_DEFROST)
+    assert data["defrost_compressor_energy"] == 2.02
+    assert data["defrost_energy_today"] == 0.02
+
+
+def test_a_failed_state_read_keeps_the_defrost_bucket() -> None:
+    c = _coordinator()
+    _poll(c, 0.0, STATE_DEFROST)
+    data = _poll(c, 30.0, None)
+    assert data["defrost_compressor_energy"] == 0.02
+    assert data["space_compressor_energy"] == 0.0
+
+
+def test_storage_from_before_the_cooling_defrost_split_still_loads() -> None:
+    c = _coordinator()
+    for k in [k for k in c._energy if k.startswith(("cooling_", "defrost_", "day_start_cooling_", "day_start_defrost_"))]:
+        del c._energy[k]
+    c._energy.update({"cooling_thermal_kj": 0.0, "cooling_elec_kj": 0.0,
+                      "defrost_thermal_kj": 0.0, "defrost_elec_kj": 0.0,
+                      "day_start_cooling_thermal_kj": 0.0, "day_start_cooling_elec_kj": 0.0,
+                      "day_start_defrost_thermal_kj": 0.0, "day_start_defrost_elec_kj": 0.0})
+    data = _poll(c, 0.0, HEATING)
+    assert data["defrost_compressor_energy"] == 0.0
