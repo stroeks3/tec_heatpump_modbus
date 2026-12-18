@@ -1213,6 +1213,11 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
                     "evi_openings": 0,
                     "evi_open": None,
                     "eev_stuck_s": 0.0,
+                    "freq_sum": 0.0,
+                    "freq_s": 0.0,
+                    "freq_peak": None,
+                    "min_freq_s": 0.0,
+                    "min_freq_known_s": 0.0,
                 }
             c = self._cycle
             c["seconds"] += dt_s
@@ -1221,6 +1226,34 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             c.setdefault("evi_openings", 0)
             c.setdefault("evi_open", None)
             c.setdefault("eev_stuck_s", 0.0)
+            c.setdefault("freq_sum", 0.0)
+            c.setdefault("freq_s", 0.0)
+            c.setdefault("freq_peak", None)
+            c.setdefault("min_freq_s", 0.0)
+            c.setdefault("min_freq_known_s", 0.0)
+
+            # Modulation. A defrost is not modulation (the unit forces the
+            # compressor), so those seconds stay out. The floor the unit is
+            # sitting on depends on what it is doing: CM18 for hot water, CM13
+            # for cooling, CM16 for heating. Within 1 Hz of it counts as "at
+            # minimum"; if that setting did not read, the poll is left out of
+            # that percentage rather than counted as not-at-minimum.
+            state = data.get("operational_state")
+            if state != STATE_DEFROST and dt_s > 0:
+                c["freq_sum"] += freq * dt_s
+                c["freq_s"] += dt_s
+                if c["freq_peak"] is None or freq > c["freq_peak"]:
+                    c["freq_peak"] = freq
+                floor_key = (
+                    "cm18" if state == STATE_DHW
+                    else "cm13" if state == STATE_COOLING
+                    else "cm16"
+                )
+                floor = data.get(floor_key)
+                if floor is not None:
+                    c["min_freq_known_s"] += dt_s
+                    if freq <= floor + 1.0:
+                        c["min_freq_s"] += dt_s
 
             evi = data.get("unit_counter_ir27")
             if evi is not None:
@@ -1299,6 +1332,15 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
                     "peak_evi": c.get("peak_evi"),
                     "evi_openings": c.get("evi_openings", 0),
                     "eev_stuck_minutes": round(c.get("eev_stuck_s", 0.0) / 60.0, 1),
+                    "mean_frequency": (
+                        round(c["freq_sum"] / c["freq_s"], 1) if c.get("freq_s") else None
+                    ),
+                    "peak_frequency": c.get("freq_peak"),
+                    "time_at_min_frequency": (
+                        round(100.0 * c["min_freq_s"] / c["min_freq_known_s"], 1)
+                        if c.get("min_freq_known_s")
+                        else None
+                    ),
                 }
                 self._store.async_delay_save(self._storage_payload, 1)
 

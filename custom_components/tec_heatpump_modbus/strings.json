@@ -489,6 +489,15 @@
       "cycle_eev_stuck_minutes": {
         "name": "Last Cycle EEV Stuck Time"
       },
+      "cycle_mean_frequency": {
+        "name": "Last Cycle Mean Frequency"
+      },
+      "cycle_peak_frequency": {
+        "name": "Last Cycle Peak Frequency"
+      },
+      "cycle_time_at_min_frequency": {
+        "name": "Last Cycle Time At Min Frequency"
+      },
       "last_defrost_interval": {
         "name": "Last Defrost Interval"
       },

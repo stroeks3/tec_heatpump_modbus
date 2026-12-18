@@ -188,7 +188,7 @@ You can add multiple TEC heat pumps by configuring each with a unique name:
 
 ## Available Entities
 
-### Sensors (95)
+### Sensors (98)
 
 #### From the unit's registers (28)
 
@@ -321,11 +321,11 @@ The restart thresholds are where the real confusion lives. The unit regulates on
 
 > The PDF for the R290 series lists an IR19 `Tar_Temp` for exactly this. It reads 0 on this unit, so Active Setpoint is that register done by hand.
 
-#### Last cycle summary (11) and compression ratio
+#### Last cycle summary (14) and compression ratio
 
 Judging this machine used to mean pulling history and recomputing the same figures by hand every time. The coordinator already sees them go past, so it keeps them.
 
-When the compressor stops, eleven sensors freeze the run that just finished and hold it until the next one ends:
+When the compressor stops, fourteen sensors freeze the run that just finished and hold it until the next one ends:
 
 | Sensor | |
 |---|---|
@@ -340,6 +340,11 @@ When the compressor stops, eleven sensors freeze the run that just finished and 
 | **Last Cycle Peak EVI Valve** | the widest the vapour-injection valve opened |
 | **Last Cycle EVI Openings** | how many times it opened: past 10 steps after having been back at 5 or less. Between bursts the valve parks "armed" at 1–5 steps, which does not count. A valve already open when the cycle started does not count either |
 | **Last Cycle EEV Stuck Time** | minutes the main EEV sat still with low superheat (see *EEV Stuck With Low Superheat*) |
+| **Last Cycle Mean Frequency** | compressor frequency averaged over the run, in Hz |
+| **Last Cycle Peak Frequency** | the highest frequency reached |
+| **Last Cycle Time At Min Frequency** | percentage of the run the compressor sat within 1 Hz of its minimum: CM18 during hot water, CM13 while cooling, CM16 otherwise |
+
+The three frequency sensors describe modulation. A unit that modulates well has a mean well below its peak and spends little of the run on the floor; one that sits at its minimum for most of the run is probably oversized for the load, and one with mean close to peak is running flat out. Defrost seconds are left out, because the unit forces the compressor then. If the minimum-frequency setting does not read in a poll, that poll is left out of the percentage instead of counting as "not at minimum".
 
 Trend **Mean Suction Superheat** across cycles and you get a far better alarm than any instantaneous threshold: it tells you the machine is *deteriorating* rather than that it briefly dipped, which it does in the tail of every normal cycle.
 
@@ -405,7 +410,7 @@ The 23 added in `2026.09.03` (`cm11`-`cm13`, `cn01`-`cn22`, `df02`-`df16`, `sf06
 
 #### Register code to entity name
 
-The panel and the TEC manual use codes such as ST02 or EV06. Home Assistant shows the entity name instead. The entity ID is the device name plus the name in snake case, for example `number.tec_heat_pump_heating_setpoint` for ST02. The register IDs in the `write_register` service are the codes in lower case.
+The panel and the TEC manual use codes such as ST02 or EV06. Home Assistant shows the entity name instead. The entity ID is the device name plus the name in snake case, for example `number.tec_heat_pump_heating_setpoint` for ST02. The register IDs in the `write_register` service are the codes in lower case. Every number entity also carries its code as the attribute `register` (for example `ST02`), so you can see it in the entity's attributes without opening this table. The room setting has no panel code and therefore no attribute.
 
 | Panel code | Entity name | Unit |
 |---|---|---|

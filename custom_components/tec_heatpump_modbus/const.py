@@ -393,6 +393,14 @@ SENSORS = [
     # Minutes of the cycle the main EEV sat still with low superheat (see the
     # EEV Stuck With Low Superheat binary sensor).
     { "unique_id": "cycle_eev_stuck_minutes", "translation_key": "cycle_eev_stuck_minutes", "name": "Last Cycle EEV Stuck Time", "unit": "min", "device_class": SensorDeviceClass.DURATION, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    # Modulation of the last cycle, without defrost seconds. Mean and peak
+    # frequency say how hard the compressor worked; time at minimum says how
+    # much of the run it sat on the floor set by CM16 (heating), CM18 (DHW) or
+    # CM13 (cooling), the number that separates a unit that modulates smoothly
+    # from one that runs flat out or idles at the bottom.
+    { "unique_id": "cycle_mean_frequency", "translation_key": "cycle_mean_frequency", "name": "Last Cycle Mean Frequency", "unit": "Hz", "device_class": SensorDeviceClass.FREQUENCY, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "cycle_peak_frequency", "translation_key": "cycle_peak_frequency", "name": "Last Cycle Peak Frequency", "unit": "Hz", "device_class": SensorDeviceClass.FREQUENCY, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
+    { "unique_id": "cycle_time_at_min_frequency", "translation_key": "cycle_time_at_min_frequency", "name": "Last Cycle Time At Min Frequency", "unit": "%", "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True, "entity_category": EntityCategory.DIAGNOSTIC },
     # One DHW run, from operating state DHW until it is anything other than
     # DHW or Defrost (a defrost mid-run is a pause). A compressor cycle often
     # mixes heating and DHW, so the tank gets its own summary: how fast it
