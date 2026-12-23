@@ -188,7 +188,7 @@ You can add multiple TEC heat pumps by configuring each with a unique name:
 
 ## Available Entities
 
-### Sensors (89)
+### Sensors (98)
 
 #### From the unit's registers (28)
 
@@ -274,17 +274,22 @@ Three things it does not do. A poll where the compressor register fails to read 
 | **COP (Total)** | thermal over electrical energy since the counters began (at least 1 kWh before it shows). Compressor power only, like the daily COP, so it reads optimistic against a whole-system figure. |
 | **Rapid Compressor Restarts** (binary sensor, problem) | on at 4 or more compressor starts within 30 minutes. A warning only; nothing is written to the unit. The window is not persisted across a Home Assistant restart. |
 
-#### Space heating against hot water (6)
+#### Energy by what the compressor was doing (12)
 
-The energy counters above put every kilowatt-hour on one heap, so a mediocre daily COP never told you whether it was the heating or the hot water. These split them by what the compressor was doing: operating state `DHW` goes to the hot-water pair, everything else to the house.
+The energy counters above put every kilowatt-hour on one heap, so a mediocre daily COP never told you whether it was the heating, the hot water or the defrosts. These split them by operating state into four pairs: `DHW` goes to the hot-water pair, `Cooling` to the cooling pair, `Defrost` to the defrost pair, everything else (heating, starting, antifreeze) to space heating. The four pairs add up to the totals.
 
 | Sensor | |
 |---|---|
-| **Space Heating Thermal Energy / Compressor Energy** | cumulative kWh while not making hot water. Cooling and defrost land here too, on purpose: a third pair that reads zero for nine months of the year helps nobody. |
+| **Space Heating Thermal Energy / Compressor Energy** | cumulative kWh while heating the house |
 | **DHW Thermal Energy / Compressor Energy** | cumulative kWh during DHW cycles |
-| **COP Space Heating (Today) / COP DHW (Today)** | energy-weighted since local midnight, each shown once its own side has consumed 0.1 kWh |
+| **Cooling Thermal Energy / Compressor Energy** | cumulative kWh while cooling. Reads zero outside the cooling season. |
+| **Defrost Thermal Energy / Compressor Energy** | cumulative kWh during defrosts. Thermal is the heat taken *out* of the water to melt the evaporator, counted as a magnitude like everywhere else. |
+| **Defrost Energy (Today)** | compressor kWh spent on defrosting since local midnight: what defrosting costs you |
+| **COP Space Heating (Today) / COP DHW (Today) / COP Cooling (Today)** | energy-weighted since local midnight, each shown once its own side has consumed 0.1 kWh. There is no COP for defrost: it is a cost, not a product. |
 
-The four counters are `total_increasing`, so the Energy dashboard does its own per-day and per-month sums from them. Put the two thermal ones in as gas-replacement heat if you like a before/after against a boiler. A poll where only the state register fails keeps the previous bucket: the compressor does not switch circuits because one register timed out. On upgrade all four start at zero; the existing totals are untouched.
+**Why defrost has its own pair.** Up to 2026.12.03 cooling and defrost were counted as space heating. During a defrost the unit pulls heat out of the water while the compressor runs at full power; the thermal counter adds the magnitude of that heat, so the space-heating COP looked better than it was and its energy was smeared over the heating figures. Now they are apart, and a space-heating COP is a heating COP.
+
+**On upgrade.** The new pairs start at zero. The existing Space Heating counters keep what they have already collected, including the defrost and cooling energy from before, so they never go down; from the update on they only grow while the unit heats the house. The four counters per pair are `total_increasing`, so the Energy dashboard does its own per-day and per-month sums. A poll where only the state register fails keeps the previous bucket: the compressor does not switch circuits because one register timed out.
 
 #### Defrost (7)
 
@@ -316,11 +321,11 @@ The restart thresholds are where the real confusion lives. The unit regulates on
 
 > The PDF for the R290 series lists an IR19 `Tar_Temp` for exactly this. It reads 0 on this unit, so Active Setpoint is that register done by hand.
 
-#### Last cycle summary (11) and compression ratio
+#### Last cycle summary (14) and compression ratio
 
 Judging this machine used to mean pulling history and recomputing the same figures by hand every time. The coordinator already sees them go past, so it keeps them.
 
-When the compressor stops, eleven sensors freeze the run that just finished and hold it until the next one ends:
+When the compressor stops, fourteen sensors freeze the run that just finished and hold it until the next one ends:
 
 | Sensor | |
 |---|---|
@@ -335,6 +340,11 @@ When the compressor stops, eleven sensors freeze the run that just finished and 
 | **Last Cycle Peak EVI Valve** | the widest the vapour-injection valve opened |
 | **Last Cycle EVI Openings** | how many times it opened: past 10 steps after having been back at 5 or less. Between bursts the valve parks "armed" at 1–5 steps, which does not count. A valve already open when the cycle started does not count either |
 | **Last Cycle EEV Stuck Time** | minutes the main EEV sat still with low superheat (see *EEV Stuck With Low Superheat*) |
+| **Last Cycle Mean Frequency** | compressor frequency averaged over the run, in Hz |
+| **Last Cycle Peak Frequency** | the highest frequency reached |
+| **Last Cycle Time At Min Frequency** | percentage of the run the compressor sat within 1 Hz of its minimum: CM18 during hot water, CM13 while cooling, CM16 otherwise |
+
+The three frequency sensors describe modulation. A unit that modulates well has a mean well below its peak and spends little of the run on the floor; one that sits at its minimum for most of the run is probably oversized for the load, and one with mean close to peak is running flat out. Defrost seconds are left out, because the unit forces the compressor then. If the minimum-frequency setting does not read in a poll, that poll is left out of the percentage instead of counting as "not at minimum".
 
 Trend **Mean Suction Superheat** across cycles and you get a far better alarm than any instantaneous threshold: it tells you the machine is *deteriorating* rather than that it briefly dipped, which it does in the tail of every normal cycle.
 
@@ -400,7 +410,7 @@ The 23 added in `2026.09.03` (`cm11`-`cm13`, `cn01`-`cn22`, `df02`-`df16`, `sf06
 
 #### Register code to entity name
 
-The panel and the TEC manual use codes such as ST02 or EV06. Home Assistant shows the entity name instead. The entity ID is the device name plus the name in snake case, for example `number.tec_heat_pump_heating_setpoint` for ST02. The register IDs in the `write_register` service are the codes in lower case.
+The panel and the TEC manual use codes such as ST02 or EV06. Home Assistant shows the entity name instead. The entity ID is the device name plus the name in snake case, for example `number.tec_heat_pump_heating_setpoint` for ST02. The register IDs in the `write_register` service are the codes in lower case. Every number entity also carries its code as the attribute `register` (for example `ST02`), so you can see it in the entity's attributes without opening this table. The room setting has no panel code and therefore no attribute.
 
 | Panel code | Entity name | Unit |
 |---|---|---|

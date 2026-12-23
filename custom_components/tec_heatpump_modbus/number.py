@@ -1,6 +1,8 @@
 """Number platform for TEC Heat Pump Modbus (writable holding registers)."""
 from __future__ import annotations
 
+import re
+
 import logging
 from typing import Any
 
@@ -114,9 +116,16 @@ class TECHeatPumpNumber(CoordinatorEntity[TECHeatPumpCoordinator], NumberEntity)
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return device specific state attributes."""
-        return {
+        attrs = {
             "address": self._number_config["address"],
             "device_id": self.coordinator.device_id,
             "data_type": self._number_config["data_type"],
             "function": self._number_config["function"],
         }
+        # The code the panel and the TEC manual use (ST02, EV06, ...), so an
+        # entity can be matched to the panel without the README. Registers
+        # without a panel code (the room setting) have none.
+        code = self._number_config["unique_id"]
+        if re.fullmatch(r"[a-z]{2}\d{2}", code):
+            attrs["register"] = code.upper()
+        return attrs
