@@ -300,7 +300,7 @@ SENSORS = [
     # The counters above put every kilowatt-hour on one heap. These split them
     # by what the compressor was doing: operating state 9 is DHW, everything
     # else (heating, starting, antifreeze) is the house. Until 2026.12.03
-    # cooling and defrost landed in the space bucket too. Since 2026.12.04 they
+    # cooling and defrost landed in the space bucket too. Since 2027.01.01 they
     # have their own pairs below, because defrost is the one that distorted the
     # space COP: the unit pulls heat OUT of the water to melt the evaporator,
     # and |thermal| counted that as delivered heat while the compressor drew
@@ -319,7 +319,7 @@ SENSORS = [
     { "unique_id": "cop_space_daily", "translation_key": "cop_space_daily", "name": "COP Space Heating (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
     { "unique_id": "cop_dhw_daily", "translation_key": "cop_dhw_daily", "name": "COP DHW (Today)", "unit": None, "device_class": None, "state_class": SensorStateClass.MEASUREMENT, "calculated": True },
 
-    # --- Energy split: cooling and defrost (2026.12.04) -------------------------
+    # --- Energy split: cooling and defrost (2027.01.01) -------------------------
     # Thermal here is |heat| moved through the water: delivered cold for
     # cooling, heat TAKEN from the water for defrost. Defrost has no COP of its
     # own (it is a cost, not a product); Defrost Energy (Today) is that cost.
