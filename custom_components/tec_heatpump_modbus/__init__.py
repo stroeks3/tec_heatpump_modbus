@@ -247,7 +247,7 @@ class TECHeatPumpCoordinator(DataUpdateCoordinator):
             "day_start_dhw_thermal_kj": 0.0,
             "day_start_dhw_elec_kj": 0.0,
             # Cooling (state 2) and defrost (state 4) used to land in the space
-            # bucket. They have their own pairs since 2026.12.04; storage files
+            # bucket. They have their own pairs since 2027.01.01; storage files
             # from before that lack the keys, so they start at zero.
             "cooling_thermal_kj": 0.0,
             "cooling_elec_kj": 0.0,
